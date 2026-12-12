@@ -1,0 +1,6 @@
+order_id,email,status,items,total_usd,ordered_on,shipped_on,carrier,tracking,eta
+NB-10421,maria@example.com,shipped,"Ethiopia Yirgacheffe 340g x2",31.80,2026-12-01,2026-12-02,UPS,1Z999AA10123456784,2026-12-06
+NB-10422,li.wei@example.com,processing,"Colombia Huila 1kg; Pour-over kit",64.00,2026-12-09,,,,
+NB-10423,sam@example.com,delivered,"House Espresso 340g",15.90,2026-11-20,2026-11-21,USPS,9400111899223817,2026-11-25
+NB-10424,ana@example.com,cancelled,"Decaf Peru 340g",16.50,2026-11-28,,,,
+NB-10425,omar@example.com,shipped,"Kenya AA 340g; Grinder",142.00,2026-12-07,2026-12-08,FedEx,771234567890,2026-12-12

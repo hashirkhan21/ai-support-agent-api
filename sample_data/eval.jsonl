@@ -1,0 +1,24 @@
+{"q": "Do you deliver to the UK?", "action": "answer", "section": "shipping#international-shipping"}
+{"q": "How long does standard delivery take?", "action": "answer", "section": "shipping#delivery-times"}
+{"q": "Is shipping free?", "action": "answer", "section": "shipping#shipping-costs"}
+{"q": "If I order at 1pm on Tuesday when does it ship?", "action": "answer", "section": "shipping#delivery-times"}
+{"q": "Who pays customs fees on international orders?", "action": "answer", "section": "shipping#international-shipping"}
+{"q": "Can I send back a grinder I haven't used?", "action": "answer", "section": "returns#return-window"}
+{"q": "My bag of coffee arrived torn open, what can I do?", "action": "answer", "section": "returns#damaged-or-wrong-items"}
+{"q": "How long until my refund shows up on my card?", "action": "answer", "section": "returns#how-refunds-are-paid"}
+{"q": "Do I get my shipping cost back when I return something?", "action": "answer", "section": "returns#how-refunds-are-paid"}
+{"q": "How often can a subscription deliver?", "action": "answer", "section": "subscriptions#how-subscriptions-work"}
+{"q": "I'm going on holiday, can I skip next month's delivery?", "action": "answer", "section": "subscriptions#skip-pause-or-cancel"}
+{"q": "Can I change my subscription to decaf?", "action": "answer", "section": "subscriptions#changing-your-coffee"}
+{"q": "I forgot my password", "action": "answer", "section": "account#resetting-your-password"}
+{"q": "How do I update my shipping address?", "action": "answer", "section": "account#changing-your-email-or-address"}
+{"q": "What ratio of coffee to water for pour over?", "action": "answer", "section": "brewing#pour-over"}
+{"q": "Should I keep beans in the fridge?", "action": "answer", "section": "brewing#storing-coffee"}
+{"q": "Do you offer barista training for cafes?", "action": "answer", "section": "wholesale#equipment-and-training"}
+{"q": "Do you sell gift cards?", "action": "handoff"}
+{"q": "Can I pick up my order from your roastery?", "action": "handoff"}
+{"q": "I want to speak to a real person", "action": "handoff"}
+{"q": "This is unacceptable, my order is a week late", "action": "handoff"}
+{"q": "Where is my order?", "action": "clarify"}
+{"q": "Has NB-10425 shipped yet? My email is omar@example.com", "action": "lookup_order"}
+{"q": "Track order NB-10423", "action": "clarify"}
