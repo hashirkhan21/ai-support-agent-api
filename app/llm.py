@@ -1,0 +1,135 @@
+"""Minimal LLM client with three backends.
+
+- ``anthropic``: Anthropic Messages API
+- ``openai``: any OpenAI-compatible Chat Completions endpoint (OpenAI, Groq,
+  Together, a local Ollama or vLLM server, ...)
+- ``offline``: no network; callers fall back to their rule-based logic
+
+Configure with environment variables:
+    LLM_PROVIDER   anthropic | openai | offline (default: offline)
+    LLM_MODEL      model name your provider offers (required for real providers)
+    LLM_API_KEY    API key (not needed for a local server)
+    LLM_BASE_URL   optional base URL for OpenAI-compatible servers
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass
+
+import httpx
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+@dataclass
+class LLMConfig:
+    provider: str = "offline"
+    model: str = ""
+    api_key: str = ""
+    base_url: str = ""
+    timeout: float = 60.0
+    max_retries: int = 2
+
+    @classmethod
+    def from_env(cls) -> "LLMConfig":
+        return cls(
+            provider=os.getenv("LLM_PROVIDER", "offline").lower(),
+            model=os.getenv("LLM_MODEL", ""),
+            api_key=os.getenv("LLM_API_KEY", ""),
+            base_url=os.getenv("LLM_BASE_URL", ""),
+        )
+
+    @property
+    def is_offline(self) -> bool:
+        return self.provider == "offline"
+
+
+class LLMClient:
+    def __init__(self, config: LLMConfig | None = None):
+        self.config = config or LLMConfig.from_env()
+        if not self.config.is_offline and not self.config.model:
+            raise LLMError("Set LLM_MODEL to a model your provider offers.")
+
+    @property
+    def is_offline(self) -> bool:
+        return self.config.is_offline
+
+    def complete(self, system: str, user: str, max_tokens: int = 1024) -> str:
+        if self.is_offline:
+            raise LLMError("offline backend has no model; use the rule-based fallback")
+        last: Exception | None = None
+        for attempt in range(self.config.max_retries + 1):
+            try:
+                if self.config.provider == "anthropic":
+                    return self._anthropic(system, user, max_tokens)
+                if self.config.provider == "openai":
+                    return self._openai(system, user, max_tokens)
+                raise LLMError(f"unknown provider {self.config.provider!r}")
+            except (httpx.HTTPError, KeyError, IndexError) as exc:
+                last = exc
+                time.sleep(1.5 * (attempt + 1))
+        raise LLMError(f"LLM call failed after retries: {last}")
+
+    def complete_json(self, system: str, user: str, max_tokens: int = 1024) -> dict:
+        text = self.complete(system, user, max_tokens)
+        return extract_json(text)
+
+    def _anthropic(self, system: str, user: str, max_tokens: int) -> str:
+        url = (self.config.base_url or "https://api.anthropic.com") + "/v1/messages"
+        resp = httpx.post(
+            url,
+            timeout=self.config.timeout,
+            headers={
+                "x-api-key": self.config.api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": self.config.model,
+                "max_tokens": max_tokens,
+                "system": system,
+                "messages": [{"role": "user", "content": user}],
+            },
+        )
+        resp.raise_for_status()
+        blocks = resp.json()["content"]
+        return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+
+    def _openai(self, system: str, user: str, max_tokens: int) -> str:
+        base = self.config.base_url or "https://api.openai.com/v1"
+        headers = {"content-type": "application/json"}
+        if self.config.api_key:
+            headers["authorization"] = f"Bearer {self.config.api_key}"
+        resp = httpx.post(
+            base.rstrip("/") + "/chat/completions",
+            timeout=self.config.timeout,
+            headers=headers,
+            json={
+                "model": self.config.model,
+                "max_tokens": max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"]
+
+
+def extract_json(text: str) -> dict:
+    """Pull the first JSON object out of a model reply (handles ```json fences)."""
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    candidate = fenced.group(1) if fenced else text
+    start, end = candidate.find("{"), candidate.rfind("}")
+    if start == -1 or end == -1:
+        raise LLMError("model reply contained no JSON object")
+    try:
+        return json.loads(candidate[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"model reply was not valid JSON: {exc}") from exc
