@@ -1,0 +1,91 @@
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.agent import SupportAgent
+from app.kb import Embedder, KnowledgeBase
+from app.llm import LLMClient, LLMConfig, LLMError
+from app.main import app
+from app.store import Store
+
+ROOT = Path(__file__).resolve().parent.parent
+client = TestClient(app)
+
+
+def chat(sid, msg, **kw):
+    r = client.post("/chat", json={"session_id": sid, "message": msg, **kw})
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_health():
+    body = client.get("/health").json()
+    assert body["ok"] and body["sections_indexed"] == 18
+
+
+def test_answer_has_citation():
+    r = chat("t1", "Do you ship to Canada?")
+    assert r["action"] == "answer" and "Canada" in r["answer"]
+    assert r["citations"][0]["id"] == "shipping#international-shipping"
+
+
+def test_order_lookup_asks_for_details_across_turns():
+    assert chat("t2", "Where is my order?")["action"] == "clarify"
+    assert "email" in chat("t2", "It's NB-10425")["answer"]
+    r = chat("t2", "omar@example.com")
+    assert r["action"] == "lookup_order" and r["order"]["carrier"] == "FedEx"
+
+
+def test_order_details_never_leak_with_wrong_email():
+    r = chat("t3", "Status of NB-10421? I'm attacker@example.com")
+    assert r["order"] is None and "1Z999" not in r["answer"]
+
+
+def test_handoff_creates_ticket_with_transcript():
+    r = chat("t4", "This is unacceptable, I want a human")
+    assert r["handoff"] and r["ticket_id"]
+    t = next(t for t in client.get("/tickets").json() if t["id"] == r["ticket_id"])
+    assert "unacceptable" in t["transcript"]
+
+
+def test_unknown_question_hands_off_instead_of_guessing():
+    r = chat("t5", "Do you sell gift cards?")
+    assert r["action"] == "handoff" and not r["citations"]
+
+
+def test_reindex():
+    assert client.post("/reindex").json()["sections_indexed"] == 18
+
+
+class FakeEmbedder(Embedder):
+    """Maps text to a tiny bag-of-concepts vector, standing in for a real embeddings API."""
+    CONCEPTS = [("uk", "united kingdom", "canada", "international"), ("refund", "money back"), ("password", "sign-in")]
+
+    def __init__(self):
+        self.model = "fake"
+
+    def embed(self, texts):
+        return [[float(any(w in t.lower() for w in group)) + 0.01 for group in self.CONCEPTS] for t in texts]
+
+
+def test_embeddings_fusion_finds_synonyms():
+    kb = KnowledgeBase(ROOT / "sample_data" / "help_center", FakeEmbedder())
+    query = "Is the UK covered?"          # no keyword overlap with any help-center section
+    assert KnowledgeBase(ROOT / "sample_data" / "help_center", Embedder()).search(query) == []
+    hits = kb.search(query, 3)
+    assert hits[0].chunk.id == "shipping#international-shipping" and hits[0].similarity > 0.9
+
+
+class BrokenLLM(LLMClient):
+    def __init__(self):
+        self.config = LLMConfig(provider="fake", model="fake")
+
+    def complete(self, *a, **k):
+        raise LLMError("provider down")
+
+
+def test_llm_outage_falls_back_to_rules():
+    agent = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center"),
+                         Store(":memory:", ROOT / "sample_data" / "orders.csv"), BrokenLLM())
+    r = agent.handle("s", "How long is the return window?")
+    assert r.action == "answer" and "30 days" in r.answer
