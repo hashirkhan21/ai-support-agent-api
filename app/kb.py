@@ -1,0 +1,122 @@
+"""Knowledge base: markdown help-center articles, chunked by section, searched with BM25."""
+from __future__ import annotations
+
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+from .text import BM25, tokens
+
+
+@dataclass
+class Chunk:
+    id: str           # e.g. "returns#return-window"
+    doc_title: str
+    section: str
+    text: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.doc_title} > {self.section}"
+
+
+@dataclass
+class Hit:
+    chunk: Chunk
+    score: float
+    coverage: float   # share of the question's keywords found in this chunk (0-1)
+    similarity: float | None = None  # cosine similarity when embeddings are enabled
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def chunk_markdown(doc_id: str, md: str) -> list[Chunk]:
+    title_m = re.search(r"^# (.+)$", md, re.M)
+    title = title_m.group(1).strip() if title_m else doc_id
+    chunks = []
+    for part in re.split(r"^## ", md, flags=re.M)[1:]:
+        head, _, body = part.partition("\n")
+        chunks.append(Chunk(f"{doc_id}#{_slug(head)}", title, head.strip(), body.strip()))
+    return chunks
+
+
+class Embedder:
+    """Optional dense retrieval through any OpenAI-compatible /embeddings endpoint.
+
+    Enabled when EMBEDDINGS_MODEL is set (EMBEDDINGS_BASE_URL / EMBEDDINGS_API_KEY optional).
+    """
+
+    def __init__(self):
+        self.model = os.getenv("EMBEDDINGS_MODEL", "")
+        self.base = os.getenv("EMBEDDINGS_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        self.key = os.getenv("EMBEDDINGS_API_KEY", os.getenv("LLM_API_KEY", ""))
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.model)
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        headers = {"authorization": f"Bearer {self.key}"} if self.key else {}
+        r = httpx.post(f"{self.base}/embeddings", json={"model": self.model, "input": texts}, headers=headers, timeout=60)
+        r.raise_for_status()
+        return [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
+
+
+def _cos(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / ((math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))) or 1)
+
+
+class KnowledgeBase:
+    def __init__(self, folder: str | Path, embedder: Embedder | None = None):
+        self.folder = Path(folder)
+        self.embedder = embedder or Embedder()
+        self.reload()
+
+    def reload(self) -> int:
+        self.chunks: list[Chunk] = []
+        for path in sorted(self.folder.glob("*.md")):
+            self.chunks += chunk_markdown(path.stem, path.read_text(encoding="utf-8"))
+        # title and section are repeated so they weigh more than body text
+        self._bm25 = BM25([f"{c.doc_title} {c.section} {c.section} {c.text}" for c in self.chunks])
+        self._vectors = (
+            self.embedder.embed([f"{c.label}\n{c.text}" for c in self.chunks]) if self.embedder.enabled else []
+        )
+        return len(self.chunks)
+
+    def search(self, query: str, k: int = 3) -> list[Hit]:
+        """BM25 keyword search, fused with embeddings (reciprocal rank fusion) when enabled."""
+        q = set(tokens(query))
+        bm = self._bm25.scores(query)
+        order = sorted(range(len(self.chunks)), key=lambda i: -bm[i])
+        sims: list[float] | None = None
+        if self._vectors:
+            qv = self.embedder.embed([query])[0]
+            sims = [_cos(qv, v) for v in self._vectors]
+            # reciprocal rank fusion; a section BM25 did not match at all gets no keyword credit
+            rank_b = {i: r for r, i in enumerate(order) if bm[i] > 0}
+            rank_d = {i: r for r, i in enumerate(sorted(range(len(sims)), key=lambda i: -sims[i]))}
+            rrf = lambda i: (1 / (60 + rank_b[i]) if i in rank_b else 0.0) + 1 / (60 + rank_d[i])
+            order = sorted(order, key=lambda i: -rrf(i))
+        hits = []
+        for i in order[:k]:
+            if bm[i] <= 0 and sims is None:
+                continue
+            c = self.chunks[i]
+            words = set(tokens(f"{c.doc_title} {c.section} {c.text}"))
+            hits.append(Hit(c, round(bm[i], 3), round(len(q & words) / max(len(q), 1), 2),
+                            round(sims[i], 3) if sims else None))
+        return hits
+
+    @staticmethod
+    def best_sentences(query: str, chunk: Chunk, n: int = 2) -> list[str]:
+        sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", chunk.text) if x.strip()] or [chunk.text]
+        bm = BM25(sents)
+        ranked = [i for i, _ in bm.top(query, n)] or [0]
+        return [sents[i] for i in sorted(ranked)]
