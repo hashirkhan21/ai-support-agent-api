@@ -1,0 +1,182 @@
+"""The support agent: decide what to do with each message, then do it.
+
+Actions
+- answer:       answer from the help center, with citations
+- lookup_order: check an order's status (needs order number + matching email)
+- handoff:      open a ticket for a human (asked for a person, upset, or the help center has no answer)
+- clarify:      ask for a missing detail (order number or email)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+
+from .kb import Hit, KnowledgeBase
+from .llm import LLMClient, LLMError
+from .store import Store
+
+ORDER_RE = re.compile(r"\bNB-\d{5}\b", re.I)
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak to|talk to|call me)\b", re.I)
+UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
+ORDER_INTENT_RE = re.compile(r"\b(my order|where is|where's|track|tracking|status of|hasn't arrived|has not arrived|not arrived)\b", re.I)
+
+MIN_COVERAGE = 0.5     # share of question keywords that must appear in the best section
+MIN_SCORE = 2.0        # BM25 score floor for the best section
+MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.5"))  # used instead when embeddings are enabled
+
+ROUTER_PROMPT = """You route messages for a coffee shop's support assistant. Return ONLY JSON:
+{"action": "answer" | "lookup_order" | "handoff" | "clarify",
+ "order_id": "NB-12345 or empty", "email": "email or empty",
+ "reason": "short reason"}
+- lookup_order: they ask about a specific order's status/tracking/delivery.
+- handoff: they ask for a human, are clearly upset, or want something only staff can do (refund approval, account deletion).
+- clarify: they ask about an order but did not give an order number or email (check the conversation).
+- answer: any question the help center could answer."""
+
+ANSWER_PROMPT = """You are a friendly support assistant for Northbean Coffee (a fictional shop).
+Answer the customer using ONLY the help-center sections provided. Keep it under 80 words.
+Cite sections like [1] or [2]. If the sections do not contain the answer, reply exactly: NO_ANSWER"""
+
+
+@dataclass
+class Citation:
+    n: int
+    id: str
+    label: str
+
+
+@dataclass
+class Reply:
+    answer: str
+    action: str
+    confidence: float = 0.0
+    citations: list[Citation] = field(default_factory=list)
+    handoff: bool = False
+    ticket_id: int | None = None
+    order: dict | None = None
+
+
+@dataclass
+class Session:
+    history: list[tuple[str, str]] = field(default_factory=list)
+    order_id: str = ""
+    email: str = ""
+
+    def transcript(self) -> str:
+        return "\n".join(f"{who}: {text}" for who, text in self.history[-12:])
+
+
+class SupportAgent:
+    def __init__(self, kb: KnowledgeBase, store: Store, llm: LLMClient):
+        self.kb, self.store, self.llm = kb, store, llm
+        self.sessions: dict[str, Session] = {}
+
+    # ------------------------------------------------------------ public
+    def handle(self, session_id: str, message: str, email: str = "") -> Reply:
+        s = self.sessions.setdefault(session_id, Session())
+        s.history.append(("customer", message))
+        if m := ORDER_RE.search(message):
+            s.order_id = m.group(0).upper()
+        if m := EMAIL_RE.search(message):
+            s.email = m.group(0).lower()
+        if email:
+            s.email = email.lower()
+
+        action = self._route(s, message)
+        if action == "handoff":
+            reply = self._handoff(session_id, s, message, "customer asked for a person or is upset")
+        elif action in ("lookup_order", "clarify"):
+            reply = self._order(s)
+        else:
+            reply = self._answer(session_id, s, message)
+        s.history.append(("assistant", reply.answer))
+        return reply
+
+    # ------------------------------------------------------------ routing
+    def _route(self, s: Session, message: str) -> str:
+        if not self.llm.is_offline:
+            try:
+                data = self.llm.complete_json(ROUTER_PROMPT, s.transcript(), 200)
+                if data.get("order_id") and ORDER_RE.fullmatch(str(data["order_id"]).strip()):
+                    s.order_id = str(data["order_id"]).upper().strip()
+                if data.get("email") and EMAIL_RE.fullmatch(str(data["email"]).strip()):
+                    s.email = str(data["email"]).lower().strip()
+                if data.get("action") in ("answer", "lookup_order", "handoff", "clarify"):
+                    return data["action"]
+            except LLMError as exc:
+                print(f"router fell back to rules: {exc}")
+        if HUMAN_RE.search(message) or UPSET_RE.search(message):
+            return "handoff"
+        if ORDER_RE.search(message) or ORDER_INTENT_RE.search(message):
+            return "lookup_order"
+        # a bare email after we asked for one continues the order lookup
+        if s.order_id and EMAIL_RE.fullmatch(message.strip()):
+            return "lookup_order"
+        return "answer"
+
+    # ------------------------------------------------------------ actions
+    def _order(self, s: Session) -> Reply:
+        if not s.order_id:
+            return Reply("Happy to check that. What's your order number? It starts with NB-, like NB-10421.", "clarify")
+        if not s.email:
+            return Reply(f"Thanks. To protect your details, what email address was order {s.order_id} placed with?", "clarify")
+        order = self.store.lookup_order(s.order_id, s.email)
+        if not order:
+            return Reply(
+                f"I couldn't find order {s.order_id} for {s.email}. Could you double-check the order number and email?",
+                "lookup_order",
+            )
+        st = order["status"]
+        if st == "shipped":
+            text = (f"Order {order['order_id']} shipped on {order['shipped_on']} with {order['carrier']} "
+                    f"(tracking {order['tracking']}) and is due by {order['eta']}.")
+        elif st == "delivered":
+            text = f"Order {order['order_id']} was delivered (shipped {order['shipped_on']} with {order['carrier']})."
+        elif st == "processing":
+            text = (f"Order {order['order_id']} was placed on {order['ordered_on']} and is being packed. "
+                    "You'll get a tracking link by email when it ships.")
+        else:
+            text = f"Order {order['order_id']} is {st}. If that's unexpected, I can connect you with the team."
+        safe = {k: order[k] for k in ("order_id", "status", "items", "ordered_on", "shipped_on", "carrier", "tracking", "eta")}
+        return Reply(text, "lookup_order", confidence=1.0, order=safe)
+
+    def _handoff(self, session_id: str, s: Session, message: str, why: str) -> Reply:
+        tid = self.store.create_ticket(session_id, "handoff", f"{why}: {message[:200]}", s.transcript(), s.email, s.order_id)
+        return Reply(
+            f"I've passed this to our support team (ticket #{tid}) with our conversation so far, so you won't need "
+            "to repeat yourself. Someone will reply by email within one business day.",
+            "handoff", handoff=True, ticket_id=tid,
+        )
+
+    def _answer(self, session_id: str, s: Session, message: str) -> Reply:
+        hits = self.kb.search(message, k=3)
+        top = hits[0] if hits else None
+        if top and top.similarity is not None:
+            confident = top.similarity >= MIN_SIMILARITY
+        else:
+            confident = bool(top and top.coverage >= MIN_COVERAGE and top.score >= MIN_SCORE)
+        if not confident:
+            reply = self._handoff(session_id, s, message, "no help-center answer")
+            reply.answer = ("I don't have a reliable answer to that in our help center, so I've asked the team "
+                            f"to reply (ticket #{reply.ticket_id}). They'll email you within one business day.")
+            reply.confidence = top.coverage if top else 0.0
+            return reply
+        cites = [Citation(i + 1, h.chunk.id, h.chunk.label) for i, h in enumerate(hits)]
+        if not self.llm.is_offline:
+            try:
+                ctx = "\n\n".join(f"[{c.n}] {h.chunk.label}\n{h.chunk.text}" for c, h in zip(cites, hits))
+                text = self.llm.complete(ANSWER_PROMPT, f"Sections:\n{ctx}\n\nConversation:\n{s.transcript()}", 300).strip()
+                if text != "NO_ANSWER":
+                    used = {int(n) for n in re.findall(r"\[(\d+)\]", text)}
+                    return Reply(text, "answer", top.coverage, [c for c in cites if c.n in used] or cites[:1])
+            except LLMError as exc:
+                print(f"answer fell back to extractive: {exc}")
+        text = " ".join(self.kb.best_sentences(message, top.chunk)) + " [1]"
+        return Reply(text, "answer", top.coverage, cites[:1])
+
+
+def reply_to_dict(r: Reply) -> dict:
+    return json.loads(json.dumps(r, default=lambda o: o.__dict__))
