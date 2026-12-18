@@ -42,7 +42,7 @@ flowchart LR
 | --- | --- |
 | `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `GET /tickets`, `POST /tickets/{id}/close` (admin token) |
 | `app/agent.py` | Routing, conversation memory per session, the four actions |
-| `app/kb.py` | Chunks markdown by section; BM25 search, fused with embeddings (reciprocal rank fusion) when configured |
+| `app/kb.py` | Chunks markdown by `##` section (intro text becomes an Overview section); BM25 search, fused with embeddings (reciprocal rank fusion) when configured |
 | `app/store.py` | SQLite orders and tickets |
 | `app/llm.py` | One client for Anthropic, OpenAI-compatible APIs, or offline |
 | `scripts/evaluate.py` | Routing accuracy and retrieval hit@1 / hit@3 on `sample_data/eval.jsonl` |

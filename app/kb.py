@@ -37,12 +37,27 @@ def _slug(s: str) -> str:
 
 
 def chunk_markdown(doc_id: str, md: str) -> list[Chunk]:
+    """Split an article into one chunk per "## " section.
+
+    Text before the first section (or a whole article with no sections) becomes an "Overview" chunk,
+    so it is searchable instead of silently dropped, and repeated headings get distinct ids.
+    """
     title_m = re.search(r"^# (.+)$", md, re.M)
     title = title_m.group(1).strip() if title_m else doc_id
-    chunks = []
-    for part in re.split(r"^## ", md, flags=re.M)[1:]:
-        head, _, body = part.partition("\n")
-        chunks.append(Chunk(f"{doc_id}#{_slug(head)}", title, head.strip(), body.strip()))
+    intro, *parts = re.split(r"^## ", md, flags=re.M)
+    intro = re.sub(r"^# .+$", "", intro, count=1, flags=re.M).strip()
+    sections = ([("Overview", intro)] if intro else []) + [
+        (head.strip(), body.strip()) for head, _, body in (p.partition("\n") for p in parts)
+    ]
+    chunks, used = [], set()
+    for head, body in sections:
+        if not body:
+            continue
+        cid, n = f"{doc_id}#{_slug(head) or 'section'}", 2
+        while cid in used:
+            cid, n = f"{doc_id}#{_slug(head) or 'section'}-{n}", n + 1
+        used.add(cid)
+        chunks.append(Chunk(cid, title, head, body))
     return chunks
 
 
