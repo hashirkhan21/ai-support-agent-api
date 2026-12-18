@@ -148,7 +148,10 @@ GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull re
 
 `pytest -q` covers citations, the multi-turn order flow, that order details never leak with a wrong
 email, ticket creation with transcript, refusing to guess on unknown questions, embeddings fusion (with a fake
-embedder) and falling back to rules when the LLM provider is down.
+embedder) and falling back to rules when the LLM provider is down. It also checks the admin token on staff
+endpoints, input validation, session limits, one ticket per conversation, closing tickets, the rate limit,
+CORS, order-export import, help-center chunking, and the store under concurrent requests. The Docker image is
+built and smoke-tested in CI. The LLM and embeddings providers are only exercised through fakes here.
 
 `tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
 5xx errors and timeouts are retried, a bad key fails at once.
