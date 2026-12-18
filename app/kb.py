@@ -85,9 +85,13 @@ class KnowledgeBase:
             self.chunks += chunk_markdown(path.stem, path.read_text(encoding="utf-8"))
         # title and section are repeated so they weigh more than body text
         self._bm25 = BM25([f"{c.doc_title} {c.section} {c.section} {c.text}" for c in self.chunks])
-        self._vectors = (
-            self.embedder.embed([f"{c.label}\n{c.text}" for c in self.chunks]) if self.embedder.enabled else []
-        )
+        self._vectors = []
+        if self.embedder.enabled:
+            try:
+                self._vectors = self.embedder.embed([f"{c.label}\n{c.text}" for c in self.chunks])
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                # keyword search still works; /reindex retries the embeddings later
+                print(f"embeddings unavailable, using keyword search only: {exc!r}")
         return len(self.chunks)
 
     def search(self, query: str, k: int = 3) -> list[Hit]:
@@ -96,8 +100,13 @@ class KnowledgeBase:
         bm = self._bm25.scores(query)
         order = sorted(range(len(self.chunks)), key=lambda i: -bm[i])
         sims: list[float] | None = None
+        qv = None
         if self._vectors:
-            qv = self.embedder.embed([query])[0]
+            try:
+                qv = self.embedder.embed([query])[0]
+            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                print(f"query embedding failed, using keyword search only: {exc!r}")
+        if qv is not None:
             sims = [_cos(qv, v) for v in self._vectors]
             # reciprocal rank fusion; a section BM25 did not match at all gets no keyword credit
             rank_b = {i: r for r, i in enumerate(order) if bm[i] > 0}

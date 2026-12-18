@@ -118,3 +118,27 @@ def test_repeated_wrong_emails_hand_off_instead_of_allowing_guessing():
     assert r["action"] == "handoff" and r["ticket_id"] and r["order"] is None
     t = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == r["ticket_id"])
     assert "did not match" in t["summary"]
+
+
+class FlakyEmbedder(FakeEmbedder):
+    """Works for indexing, then the embeddings API goes down (or is down from the start)."""
+
+    def __init__(self, fail_from_call: int):
+        super().__init__()
+        self.calls, self.fail_from = 0, fail_from_call
+
+    def embed(self, texts):
+        self.calls += 1
+        if self.calls >= self.fail_from:
+            import httpx
+            raise httpx.ConnectError("embeddings API unreachable")
+        return super().embed(texts)
+
+
+def test_embeddings_outage_falls_back_to_keyword_search():
+    docs = ROOT / "sample_data" / "help_center"
+    kb = KnowledgeBase(docs, FlakyEmbedder(fail_from_call=2))       # indexing works, queries fail
+    hits = kb.search("Do you ship to Canada?")
+    assert hits and hits[0].chunk.id == "shipping#international-shipping" and hits[0].similarity is None
+    kb_down = KnowledgeBase(docs, FlakyEmbedder(fail_from_call=1))  # down at startup: no crash
+    assert kb_down.search("Do you ship to Canada?")[0].chunk.id == "shipping#international-shipping"
