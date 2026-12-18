@@ -122,7 +122,10 @@ class KnowledgeBase:
         self._vectors = []
         if self.embedder.enabled:
             try:
-                self._vectors = self.embedder.embed([f"{c.label}\n{c.text}" for c in self.chunks])
+                vectors = self.embedder.embed([f"{c.label}\n{c.text}" for c in self.chunks])
+                if len(vectors) != len(self.chunks):  # would pair sections with the wrong vectors
+                    raise ValueError(f"got {len(vectors)} embeddings for {len(self.chunks)} sections")
+                self._vectors = vectors
             except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
                 # keyword search still works; /reindex retries the embeddings later
                 print(f"embeddings unavailable, using keyword search only: {exc!r}")

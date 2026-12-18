@@ -421,3 +421,13 @@ def test_articles_saved_with_a_bom_crlf_or_windows_1252_are_read(tmp_path):
     labels = {c.id: c.label for c in kb.chunks}
     assert labels == {"cafe#opening": "Café hours > Opening", "returns#return-window": "Returns > Return window"}
     assert "\u2013" in next(c.text for c in kb.chunks if c.id == "cafe#opening")
+
+
+def test_too_few_embeddings_fall_back_to_keyword_search(capsys):
+    class ShortEmbedder(FakeEmbedder):  # an endpoint that silently drops part of a large batch
+        def embed(self, texts):
+            return super().embed(texts)[: max(1, len(texts) - 3)]
+
+    kb = KnowledgeBase(ROOT / "sample_data" / "help_center", ShortEmbedder())
+    assert kb._vectors == [] and "got 15 embeddings for 18 sections" in capsys.readouterr().out
+    assert kb.search("How long is the return window?")[0].chunk.id.startswith("returns#")
