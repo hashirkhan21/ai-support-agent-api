@@ -1,5 +1,7 @@
 # Support Agent API: AI customer support with citations, order lookup and human handoff
 
+[![tests](https://github.com/hashirkhan21/ai-support-agent-api/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/ai-support-agent-api/actions/workflows/tests.yml)
+
 A FastAPI service that a website chat widget, WhatsApp bot or helpdesk can call. It answers customers from
 the company's help center with citations, checks order status from the order database (only after the
 customer's email matches the order), and hands the conversation to a human with a ticket and full transcript
@@ -127,6 +129,8 @@ upgrade on a client's own questions.
 
 ## Tests
 
-`pytest -q` (9 tests) covers citations, the multi-turn order flow, that order details never leak with a wrong
+GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull request (no API keys needed).
+
+`pytest -q` covers citations, the multi-turn order flow, that order details never leak with a wrong
 email, ticket creation with transcript, refusing to guess on unknown questions, embeddings fusion (with a fake
 embedder) and falling back to rules when the LLM provider is down.
