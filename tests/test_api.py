@@ -198,3 +198,16 @@ def test_staff_can_filter_and_close_tickets():
     assert client.post("/tickets/999999/close", headers=ADMIN).status_code == 404
     assert client.get("/tickets?status=pending", headers=ADMIN).status_code == 422
     assert client.post(f"/tickets/{tid}/close").status_code == 401
+
+
+def test_one_conversation_keeps_one_ticket_until_staff_close_it():
+    first = chat("t-dup", "I want a human")
+    again = chat("t-dup", "Hello?? This is ridiculous, I need a real person")
+    assert again["handoff"] and again["ticket_id"] == first["ticket_id"] and "already" in again["answer"]
+    t = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == first["ticket_id"])
+    assert "ridiculous" in t["transcript"]
+    assert sum(t["session_id"] == "t-dup" for t in client.get("/tickets", headers=ADMIN).json()) == 1
+
+    client.post(f"/tickets/{first['ticket_id']}/close", headers=ADMIN)
+    later = chat("t-dup", "Can I talk to someone again?")
+    assert later["ticket_id"] != first["ticket_id"]

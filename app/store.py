@@ -69,6 +69,16 @@ class Store:
         self.db.commit()
         return cur.lastrowid
 
+    def update_open_ticket(self, ticket_id: int, transcript: str, email: str = "", order_id: str = "") -> bool:
+        """Refresh an open ticket's transcript (and fill in email/order if now known). False if closed or gone."""
+        cur = self.db.execute(
+            "UPDATE tickets SET transcript=?, email=COALESCE(NULLIF(?, ''), email),"
+            " order_id=COALESCE(NULLIF(?, ''), order_id) WHERE id=? AND status='open'",
+            (transcript, email, order_id, ticket_id),
+        )
+        self.db.commit()
+        return cur.rowcount == 1
+
     def tickets(self, status: str | None = None, limit: int = 100) -> list[dict]:
         """Newest first, optionally only one status ("open" or "closed")."""
         sql, args = "SELECT * FROM tickets", []

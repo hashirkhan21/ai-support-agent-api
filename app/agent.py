@@ -71,6 +71,7 @@ class Session:
     order_id: str = ""
     email: str = ""
     failed_lookups: int = 0
+    ticket_id: int | None = None  # open handoff ticket for this conversation, if any
     last_seen: float = field(default_factory=time.monotonic)
 
     def transcript(self) -> str:
@@ -176,7 +177,15 @@ class SupportAgent:
         return Reply(text, "lookup_order", confidence=1.0, order=safe)
 
     def _handoff(self, session_id: str, s: Session, message: str, why: str) -> Reply:
+        if s.ticket_id and self.store.update_open_ticket(s.ticket_id, s.transcript(), s.email, s.order_id):
+            # One conversation, one ticket: asking again (or getting more upset) adds to the same ticket.
+            return Reply(
+                f"Your conversation is already with our support team (ticket #{s.ticket_id}), and I've added "
+                "this message to it. Someone will reply by email within one business day.",
+                "handoff", handoff=True, ticket_id=s.ticket_id,
+            )
         tid = self.store.create_ticket(session_id, "handoff", f"{why}: {message[:200]}", s.transcript(), s.email, s.order_id)
+        s.ticket_id = tid
         return Reply(
             f"I've passed this to our support team (ticket #{tid}) with our conversation so far, so you won't need "
             "to repeat yourself. Someone will reply by email within one business day.",
