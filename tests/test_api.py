@@ -370,6 +370,16 @@ def test_handoff_without_an_email_asks_where_to_reply_and_saves_it():
     assert ticket["email"] == "jo@example.com"
 
 
+def test_an_email_sent_after_staff_closed_the_ticket_is_not_added_to_it():
+    first = client.post("/chat", json={"session_id": "noemail-2", "message": "I want to talk to a human"}).json()
+    assert client.post(f"/tickets/{first['ticket_id']}/close", headers=ADMIN).status_code == 200
+    second = client.post("/chat", json={"session_id": "noemail-2", "message": "It's jo@example.com."}).json()
+    assert second["ticket_id"] != first["ticket_id"] and "jo@example.com" in second["answer"]
+    new = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == second["ticket_id"])
+    assert new["status"] == "open" and new["email"] == "jo@example.com"
+    closed = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == first["ticket_id"])
+    assert closed["status"] == "closed" and closed["email"] == ""
+
 def test_handoff_with_a_known_email_does_not_ask_for_one():
     r = client.post("/chat", json={"session_id": "withemail-1", "message": "I want to talk to a human",
                                    "email": "maria@example.com"}).json()

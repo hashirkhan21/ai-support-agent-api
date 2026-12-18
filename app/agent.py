@@ -152,10 +152,17 @@ class SupportAgent:
         if s.needs_reply_email and s.email and s.ticket_id and len(message.split()) <= 8:
             # the reply to "What email address should they reply to?"
             s.needs_reply_email = False
-            self.store.update_open_ticket(s.ticket_id, s.transcript() + f"\nassistant: (email added: {s.email})",
-                                          s.email, s.order_id)
-            reply = Reply(f"Thanks, the team will reply to {s.email} (ticket #{s.ticket_id}).", "handoff",
-                          handoff=True, ticket_id=s.ticket_id)
+            if self.store.update_open_ticket(s.ticket_id, s.transcript() + f"\nassistant: (email added: {s.email})",
+                                             s.email, s.order_id):
+                reply = Reply(f"Thanks, the team will reply to {s.email} (ticket #{s.ticket_id}).", "handoff",
+                              handoff=True, ticket_id=s.ticket_id)
+                s.history.append(("assistant", reply.answer))
+                return reply
+            # staff closed it in the meantime: a new ticket, so the email still reaches someone
+            s.ticket_id = None
+            reply = self._handoff(session_id, s, message, "reply email sent after the earlier ticket was closed")
+            reply.answer = (f"Thanks. Your earlier ticket was already closed, so I've opened a new one "
+                            f"(ticket #{reply.ticket_id}) and the team will reply to {s.email}.")
             s.history.append(("assistant", reply.answer))
             return reply
         bare = re.sub(r"[\s!.,?:)(-]+$", "", message.strip())
