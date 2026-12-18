@@ -108,6 +108,7 @@ class Session:
     email: str = ""
     failed_lookups: int = 0
     ticket_id: int | None = None  # open handoff ticket for this conversation, if any
+    needs_reply_email: bool = False  # the ticket has no email to reply to, and we asked for one
     last_seen: float = field(default_factory=time.monotonic)
 
     def transcript(self) -> str:
@@ -148,6 +149,15 @@ class SupportAgent:
         if email:
             s.email = email.lower()
 
+        if s.needs_reply_email and s.email and s.ticket_id and len(message.split()) <= 8:
+            # the reply to "What email address should they reply to?"
+            s.needs_reply_email = False
+            self.store.update_open_ticket(s.ticket_id, s.transcript() + f"\nassistant: (email added: {s.email})",
+                                          s.email, s.order_id)
+            reply = Reply(f"Thanks, the team will reply to {s.email} (ticket #{s.ticket_id}).", "handoff",
+                          handoff=True, ticket_id=s.ticket_id)
+            s.history.append(("assistant", reply.answer))
+            return reply
         bare = re.sub(r"[\s!.,?:)(-]+$", "", message.strip())
         if GREETING_RE.fullmatch(bare) or THANKS_RE.fullmatch(bare):
             text = ("Hi! How can I help? I can answer questions about our products and policies, or check an "
@@ -229,16 +239,24 @@ class SupportAgent:
             # One conversation, one ticket: asking again (or getting more upset) adds to the same ticket.
             return Reply(
                 f"Your conversation is already with our support team (ticket #{s.ticket_id}), and I've added "
-                "this message to it. Someone will reply by email within one business day.",
+                f"this message to it. {self._reply_by(s)}",
                 "handoff", handoff=True, ticket_id=s.ticket_id,
             )
         tid = self.store.create_ticket(session_id, "handoff", f"{why}: {message[:200]}", s.transcript(), s.email, s.order_id)
         s.ticket_id = tid
         return Reply(
             f"I've passed this to our support team (ticket #{tid}) with our conversation so far, so you won't need "
-            "to repeat yourself. Someone will reply by email within one business day.",
+            f"to repeat yourself. {self._reply_by(s)}",
             "handoff", handoff=True, ticket_id=tid,
         )
+
+    @staticmethod
+    def _reply_by(s: Session) -> str:
+        """The team replies by email, so without one on file the customer is asked for it."""
+        if s.email:
+            return "Someone will reply by email within one business day."
+        s.needs_reply_email = True
+        return "Someone will reply within one business day: what email address should they reply to?"
 
     def _answer(self, session_id: str, s: Session, message: str) -> Reply:
         hits = self.kb.search(message, k=3)
@@ -250,7 +268,9 @@ class SupportAgent:
         if not confident:
             reply = self._handoff(session_id, s, message, "no help-center answer")
             reply.answer = ("I don't have a reliable answer to that in our help center, so I've asked the team "
-                            f"to reply (ticket #{reply.ticket_id}). They'll email you within one business day.")
+                            f"to reply (ticket #{reply.ticket_id}). "
+                            + ("They'll email you within one business day." if s.email
+                               else "What email address should they reply to?"))
             reply.confidence = top.coverage if top else 0.0
             return reply
         cites = [Citation(i + 1, h.chunk.id, h.chunk.label) for i, h in enumerate(hits)]

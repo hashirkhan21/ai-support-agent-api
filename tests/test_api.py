@@ -359,3 +359,18 @@ def test_an_email_at_the_end_of_a_sentence_still_finds_the_order(second):
     client.post("/chat", json={"session_id": sid, "message": "Where is my order NB-10421?"})
     r = client.post("/chat", json={"session_id": sid, "message": second}).json()
     assert r["action"] == "lookup_order" and r["order"] and r["order"]["status"] == "shipped"
+
+
+def test_handoff_without_an_email_asks_where_to_reply_and_saves_it():
+    first = client.post("/chat", json={"session_id": "noemail-1", "message": "I want to talk to a human"}).json()
+    assert first["handoff"] and "what email address should they reply to?" in first["answer"]
+    second = client.post("/chat", json={"session_id": "noemail-1", "message": "It's jo@example.com."}).json()
+    assert second["ticket_id"] == first["ticket_id"] and "jo@example.com" in second["answer"]
+    ticket = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == first["ticket_id"])
+    assert ticket["email"] == "jo@example.com"
+
+
+def test_handoff_with_a_known_email_does_not_ask_for_one():
+    r = client.post("/chat", json={"session_id": "withemail-1", "message": "I want to talk to a human",
+                                   "email": "maria@example.com"}).json()
+    assert r["handoff"] and "reply by email" in r["answer"] and "?" not in r["answer"]
