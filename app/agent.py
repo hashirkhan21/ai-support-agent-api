@@ -42,13 +42,28 @@ HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak 
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
 ORDER_INTENT_RE = re.compile(r"\b(my order|where is|where's|track|tracking|status of|hasn't arrived|has not arrived|not arrived)\b", re.I)
 
-MAX_FAILED_LOOKUPS = int(os.getenv("MAX_FAILED_LOOKUPS", "3"))  # then hand off instead of letting someone guess emails
-MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "10000"))      # oldest idle conversations are dropped past this
-SESSION_TTL_S = float(os.getenv("SESSION_TTL_S", str(24 * 3600)))  # and any conversation idle this long
+def env_number(name: str, default: float, cast=int, low: float = 1, high: float | None = None):
+    """Read a numeric setting, naming the variable if it is not a number or is out of range."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return cast(default)
+    try:
+        value = cast(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a{'' if cast is float else ' whole'} number, got {raw!r}") from None
+    if value < low or (high is not None and value > high):
+        bounds = f"between {low} and {high}" if high is not None else f"at least {low}"
+        raise ValueError(f"{name} must be {bounds}, got {raw!r}")
+    return value
+
+
+MAX_FAILED_LOOKUPS = env_number("MAX_FAILED_LOOKUPS", 3)  # then hand off instead of letting someone guess emails
+MAX_SESSIONS = env_number("MAX_SESSIONS", 10000)          # oldest idle conversations are dropped past this
+SESSION_TTL_S = env_number("SESSION_TTL_S", 24 * 3600, float)  # and any conversation idle this long
 MAX_HISTORY = 40                                              # turns kept per conversation
 MIN_COVERAGE = 0.5     # share of question keywords that must appear in the best section
 MIN_SCORE = 2.0        # BM25 score floor for the best section
-MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.5"))  # used instead when embeddings are enabled
+MIN_SIMILARITY = env_number("MIN_SIMILARITY", 0.5, float, 0, 1)  # used instead when embeddings are enabled
 
 ROUTER_PROMPT = """You route messages for a coffee shop's support assistant. Return ONLY JSON:
 {"action": "answer" | "lookup_order" | "handoff" | "clarify",

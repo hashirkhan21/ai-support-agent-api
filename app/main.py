@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
-from .agent import EMAIL_RE, SupportAgent, reply_to_dict
+from .agent import EMAIL_RE, SupportAgent, env_number, reply_to_dict
 from .kb import KnowledgeBase
 from .llm import LLMClient
 from .store import Store
@@ -84,7 +84,7 @@ class RateLimiter:
         self.lock = threading.Lock()
 
     def check(self, client: str, now: float | None = None) -> None:
-        limit = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
+        limit = env_number("RATE_LIMIT_PER_MIN", 30, low=0)
         if limit <= 0:
             return
         now = time.monotonic() if now is None else now
@@ -102,6 +102,7 @@ class RateLimiter:
 
 
 limiter = RateLimiter()
+env_number("RATE_LIMIT_PER_MIN", 30, low=0)  # a bad value stops startup instead of failing every /chat
 
 
 @app.get("/health")

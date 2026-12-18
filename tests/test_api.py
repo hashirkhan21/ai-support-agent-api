@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -297,3 +298,25 @@ def test_cors_is_off_by_default_and_allows_only_listed_origins(monkeypatch):
     finally:
         monkeypatch.delenv("ALLOWED_ORIGINS")
         importlib.reload(main_mod)
+
+
+@pytest.mark.parametrize("name, raw, cast, low, high, message", [
+    ("RATE_LIMIT_PER_MIN", "abc", int, 0, None, "RATE_LIMIT_PER_MIN must be a whole number, got 'abc'"),
+    ("MAX_SESSIONS", "0", int, 1, None, "MAX_SESSIONS must be at least 1, got '0'"),
+    ("MIN_SIMILARITY", "1.5", float, 0, 1, "MIN_SIMILARITY must be between 0 and 1, got '1.5'"),
+])
+def test_bad_numeric_settings_name_the_variable(monkeypatch, name, raw, cast, low, high, message):
+    from app.agent import env_number
+
+    monkeypatch.setenv(name, raw)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        env_number(name, 1, cast, low, high)
+
+
+def test_numeric_settings_fall_back_to_defaults(monkeypatch):
+    from app.agent import env_number
+
+    monkeypatch.setenv("SESSION_TTL_S", " ")
+    assert env_number("SESSION_TTL_S", 86400, float) == 86400.0
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "0")
+    assert env_number("RATE_LIMIT_PER_MIN", 30, low=0) == 0
