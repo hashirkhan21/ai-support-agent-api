@@ -19,6 +19,8 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
 - **No confident wrong answers**: when retrieval confidence is low the agent escalates instead.
 - **Cost guard**: `/chat` is limited to 30 messages a minute per client address (`RATE_LIMIT_PER_MIN`),
   answered with `429` and `Retry-After`, so one client cannot run up the model bill.
+- **Embeddable**: set `ALLOWED_ORIGINS` to the shop's website origins and a browser chat widget there can
+  call `/chat` directly; with it unset, browsers on other sites cannot.
 - **Provider-agnostic**: Anthropic, any OpenAI-compatible API (OpenAI, Groq, Ollama, vLLM), or fully offline.
 - **Measurable**: an evaluation script scores routing and retrieval on a labelled question set, so changes
   to prompts, thresholds or retrieval can be compared with numbers.

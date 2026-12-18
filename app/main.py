@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import EMAIL_RE, SupportAgent, reply_to_dict
@@ -23,6 +24,12 @@ ORDERS = Path(os.getenv("ORDERS_CSV", ROOT / "sample_data" / "orders.csv"))
 
 app = FastAPI(title="Support Agent API", version="0.1.0",
               description="AI support assistant: help-center answers with citations, order lookup, human handoff.")
+# Browsers only let a website's chat widget call this API if its origin is listed, e.g.
+# ALLOWED_ORIGINS=https://shop.example.com,https://www.shop.example.com. Unset: no cross-origin access.
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if ALLOWED_ORIGINS:
+    app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["POST", "GET"],
+                       allow_headers=["content-type"])
 kb = KnowledgeBase(DOCS)
 store = Store(os.getenv("DB_PATH", ":memory:"), ORDERS)
 agent = SupportAgent(kb, store, LLMClient())

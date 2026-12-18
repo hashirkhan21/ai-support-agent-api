@@ -258,3 +258,23 @@ def test_reindex_keeps_the_old_index_when_the_folder_is_gone(monkeypatch, tmp_pa
     r = client.post("/reindex", headers=ADMIN)
     assert r.status_code == 503 and "not found" in r.json()["detail"]
     assert client.get("/health").json()["sections_indexed"] == 18
+
+
+def test_cors_is_off_by_default_and_allows_only_listed_origins(monkeypatch):
+    import importlib
+
+    import app.main as main_mod
+    pre = {"Origin": "https://shop.example.com", "Access-Control-Request-Method": "POST",
+           "Access-Control-Request-Headers": "content-type"}
+    assert "access-control-allow-origin" not in client.options("/chat", headers=pre).headers
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://shop.example.com/, https://www.shop.example.com")
+    try:
+        cors_client = TestClient(importlib.reload(main_mod).app)
+        ok = cors_client.options("/chat", headers=pre)
+        assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "https://shop.example.com"
+        bad = cors_client.options("/chat", headers={**pre, "Origin": "https://evil.example"})
+        assert "access-control-allow-origin" not in bad.headers
+    finally:
+        monkeypatch.delenv("ALLOWED_ORIGINS")
+        importlib.reload(main_mod)
