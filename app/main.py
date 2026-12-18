@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
+from collections import OrderedDict, deque
 from pathlib import Path
 
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import EMAIL_RE, SupportAgent, reply_to_dict
@@ -60,13 +62,46 @@ def require_admin(authorization: str = Header("", description="Bearer <ADMIN_TOK
         raise HTTPException(401, "missing or wrong admin token", headers={"WWW-Authenticate": "Bearer"})
 
 
+class RateLimiter:
+    """Sliding one-minute window of /chat requests per client address, kept in memory.
+
+    Each message can cost a model call, so one client hammering the endpoint is capped.
+    RATE_LIMIT_PER_MIN=0 turns it off. Behind a reverse proxy, run uvicorn with --proxy-headers
+    so the client's address is used rather than the proxy's.
+    """
+
+    def __init__(self, max_clients: int = 10000):
+        self.hits: OrderedDict[str, deque] = OrderedDict()
+        self.max_clients = max_clients
+
+    def check(self, client: str, now: float | None = None) -> None:
+        limit = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
+        if limit <= 0:
+            return
+        now = time.monotonic() if now is None else now
+        q = self.hits.pop(client, None) or deque()
+        while q and now - q[0] >= 60:
+            q.popleft()
+        self.hits[client] = q
+        while len(self.hits) > self.max_clients:
+            self.hits.popitem(last=False)
+        if len(q) >= limit:
+            retry = max(1, int(60 - (now - q[0])) + 1)
+            raise HTTPException(429, "too many messages, please wait a moment", headers={"Retry-After": str(retry)})
+        q.append(now)
+
+
+limiter = RateLimiter()
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "sections_indexed": len(kb.chunks), "llm": agent.llm.config.provider}
 
 
 @app.post("/chat")
-def chat(body: ChatIn):
+def chat(body: ChatIn, request: Request):
+    limiter.check(request.client.host if request.client else "unknown")
     return reply_to_dict(agent.handle(body.session_id, body.message, body.email))
 
 

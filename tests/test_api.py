@@ -17,6 +17,7 @@ ADMIN = {"Authorization": "Bearer test-admin-token"}
 @pytest.fixture(autouse=True)
 def admin_token(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "0")  # the rate limit has its own test
 
 
 def chat(sid, msg, **kw):
@@ -211,3 +212,25 @@ def test_one_conversation_keeps_one_ticket_until_staff_close_it():
     client.post(f"/tickets/{first['ticket_id']}/close", headers=ADMIN)
     later = chat("t-dup", "Can I talk to someone again?")
     assert later["ticket_id"] != first["ticket_id"]
+
+
+def test_chat_is_rate_limited_per_client(monkeypatch):
+    from app.main import RateLimiter, limiter
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
+    limiter.hits.clear()
+    codes = [client.post("/chat", json={"session_id": f"rl{i}", "message": "Do you ship to Canada?"}).status_code
+             for i in range(4)]
+    assert codes == [200, 200, 200, 429]  # a new session id per message does not get around it
+    r = client.post("/chat", json={"session_id": "rl9", "message": "hi"})
+    assert int(r.headers["Retry-After"]) >= 1
+    limiter.hits.clear()
+
+    rl = RateLimiter(max_clients=2)
+    for t in (0, 1, 2):
+        rl.check("a", now=t)
+    with pytest.raises(Exception):
+        rl.check("a", now=30)
+    rl.check("a", now=61)  # the window slides
+    rl.check("b", now=61)
+    rl.check("c", now=61)
+    assert list(rl.hits) == ["b", "c"]  # memory stays bounded

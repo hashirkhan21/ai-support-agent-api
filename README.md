@@ -17,6 +17,8 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
   failed matches in one conversation it hands off to a person instead of letting anyone keep guessing.
 - **Safe handoff**: a ticket with the whole conversation, so the customer never repeats themselves.
 - **No confident wrong answers**: when retrieval confidence is low the agent escalates instead.
+- **Cost guard**: `/chat` is limited to 30 messages a minute per client address (`RATE_LIMIT_PER_MIN`),
+  answered with `429` and `Retry-After`, so one client cannot run up the model bill.
 - **Provider-agnostic**: Anthropic, any OpenAI-compatible API (OpenAI, Groq, Ollama, vLLM), or fully offline.
 - **Measurable**: an evaluation script scores routing and retrieval on a labelled question set, so changes
   to prompts, thresholds or retrieval can be compared with numbers.
