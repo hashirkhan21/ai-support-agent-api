@@ -2,7 +2,7 @@
 import httpx
 import pytest
 
-from app.llm import LLMClient, LLMConfig, LLMError
+from app.llm import LLMClient, LLMConfig, LLMError, extract_json
 
 
 def _resp(status: int, body: dict | None = None, headers: dict | None = None) -> httpx.Response:
@@ -64,3 +64,19 @@ def test_unexpected_response_shape_is_an_llm_error(monkeypatch):
 def test_unknown_provider_is_rejected_early():
     with pytest.raises(LLMError, match="LLM_PROVIDER"):
         LLMClient(LLMConfig(provider="gemini", model="m"))
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ('{"a": 1}', {"a": 1}),
+    ('```json\n{"a": {"b": 2}}\n```', {"a": {"b": 2}}),
+    ('Here is the JSON: {"a": 1} Let me know if you need {more}.', {"a": 1}),
+    ('Using {placeholder} syntax: {"a": [1, 2]}', {"a": [1, 2]}),
+])
+def test_extract_json_ignores_text_and_braces_around_the_object(reply, expected):
+    assert extract_json(reply) == expected
+
+
+@pytest.mark.parametrize("reply", ["no json here", '{"a": 1', "{not: json}"])
+def test_extract_json_still_reports_a_reply_without_an_object(reply):
+    with pytest.raises(LLMError):
+        extract_json(reply)

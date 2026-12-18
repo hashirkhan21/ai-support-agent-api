@@ -148,13 +148,24 @@ def _retry_after(resp: httpx.Response) -> float | None:
 
 
 def extract_json(text: str) -> dict:
-    """Pull the first JSON object out of a model reply (handles ```json fences)."""
+    """Pull the first JSON object out of a model reply (handles ```json fences and text around it).
+
+    Models often add a sentence before or after the object ("Here is the JSON: {...} Let me know if...").
+    Each "{" is tried in turn and the object that starts there is decoded on its own, so braces in the
+    surrounding text do not spoil it.
+    """
     fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
     candidate = fenced.group(1) if fenced else text
-    start, end = candidate.find("{"), candidate.rfind("}")
-    if start == -1 or end == -1:
+    decoder, error = json.JSONDecoder(), None
+    pos = candidate.find("{")
+    if pos == -1:
         raise LLMError("model reply contained no JSON object")
-    try:
-        return json.loads(candidate[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LLMError(f"model reply was not valid JSON: {exc}") from exc
+    while pos != -1:
+        try:
+            obj, _ = decoder.raw_decode(candidate, pos)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError as exc:
+            error = error or exc
+        pos = candidate.find("{", pos + 1)
+    raise LLMError(f"model reply was not valid JSON: {error}")
