@@ -13,7 +13,8 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
 
 - **Answers grounded in their own help center**, each with a citation back to the article and section.
 - **Order status without a human**: the agent asks for the order number and email, verifies they match,
-  and replies with carrier, tracking number and delivery date. A wrong email reveals nothing.
+  and replies with carrier, tracking number and delivery date. A wrong email reveals nothing, and after 3
+  failed matches in one conversation it hands off to a person instead of letting anyone keep guessing.
 - **Safe handoff**: a ticket with the whole conversation, so the customer never repeats themselves.
 - **No confident wrong answers**: when retrieval confidence is low the agent escalates instead.
 - **Provider-agnostic**: Anthropic, any OpenAI-compatible API (OpenAI, Groq, Ollama, vLLM), or fully offline.

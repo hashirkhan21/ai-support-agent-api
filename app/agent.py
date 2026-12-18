@@ -23,6 +23,7 @@ HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak 
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
 ORDER_INTENT_RE = re.compile(r"\b(my order|where is|where's|track|tracking|status of|hasn't arrived|has not arrived|not arrived)\b", re.I)
 
+MAX_FAILED_LOOKUPS = int(os.getenv("MAX_FAILED_LOOKUPS", "3"))  # then hand off instead of letting someone guess emails
 MIN_COVERAGE = 0.5     # share of question keywords that must appear in the best section
 MIN_SCORE = 2.0        # BM25 score floor for the best section
 MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.5"))  # used instead when embeddings are enabled
@@ -64,6 +65,7 @@ class Session:
     history: list[tuple[str, str]] = field(default_factory=list)
     order_id: str = ""
     email: str = ""
+    failed_lookups: int = 0
 
     def transcript(self) -> str:
         return "\n".join(f"{who}: {text}" for who, text in self.history[-12:])
@@ -89,7 +91,7 @@ class SupportAgent:
         if action == "handoff":
             reply = self._handoff(session_id, s, message, "customer asked for a person or is upset")
         elif action in ("lookup_order", "clarify"):
-            reply = self._order(s)
+            reply = self._order(session_id, s, message)
         else:
             reply = self._answer(session_id, s, message)
         s.history.append(("assistant", reply.answer))
@@ -118,17 +120,24 @@ class SupportAgent:
         return "answer"
 
     # ------------------------------------------------------------ actions
-    def _order(self, s: Session) -> Reply:
+    def _order(self, session_id: str, s: Session, message: str) -> Reply:
+        if s.failed_lookups >= MAX_FAILED_LOOKUPS:
+            reply = self._handoff(session_id, s, message, f"{s.failed_lookups} order lookups did not match")
+            reply.answer = ("I wasn't able to match those order details, so I've asked the team to help "
+                            f"(ticket #{reply.ticket_id}). They'll email you within one business day.")
+            return reply
         if not s.order_id:
             return Reply("Happy to check that. What's your order number? It starts with NB-, like NB-10421.", "clarify")
         if not s.email:
             return Reply(f"Thanks. To protect your details, what email address was order {s.order_id} placed with?", "clarify")
         order = self.store.lookup_order(s.order_id, s.email)
         if not order:
+            s.failed_lookups += 1
             return Reply(
                 f"I couldn't find order {s.order_id} for {s.email}. Could you double-check the order number and email?",
                 "lookup_order",
             )
+        s.failed_lookups = 0
         st = order["status"]
         if st == "shipped":
             text = (f"Order {order['order_id']} shipped on {order['shipped_on']} with {order['carrier']} "

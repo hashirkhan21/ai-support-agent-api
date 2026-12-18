@@ -108,3 +108,13 @@ def test_staff_endpoints_are_off_without_a_configured_token(monkeypatch):
     monkeypatch.delenv("ADMIN_TOKEN")
     r = client.get("/tickets", headers=ADMIN)
     assert r.status_code == 503 and "ADMIN_TOKEN" in r.json()["detail"]
+
+
+def test_repeated_wrong_emails_hand_off_instead_of_allowing_guessing():
+    for guess in ("a@example.com", "b@example.com", "c@example.com"):
+        r = chat("guess", f"Status of NB-10421? I'm {guess}")
+        assert r["action"] == "lookup_order" and r["order"] is None
+    r = chat("guess", "Status of NB-10421? I'm maria@example.com")  # even the right email no longer gets data
+    assert r["action"] == "handoff" and r["ticket_id"] and r["order"] is None
+    t = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == r["ticket_id"])
+    assert "did not match" in t["summary"]
