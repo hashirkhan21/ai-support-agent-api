@@ -374,3 +374,31 @@ def test_handoff_with_a_known_email_does_not_ask_for_one():
     r = client.post("/chat", json={"session_id": "withemail-1", "message": "I want to talk to a human",
                                    "email": "maria@example.com"}).json()
     assert r["handoff"] and "reply by email" in r["answer"] and "?" not in r["answer"]
+
+
+class AnswerLLM(LLMClient):
+    """Routes by rules (the router call fails) and gives a fixed answer text."""
+
+    def __init__(self, text):
+        self.config = LLMConfig(provider="fake", model="fake")
+        self.text = text
+
+    def complete(self, system, user, max_tokens=1024):
+        if system.startswith("You route"):
+            raise LLMError("router off for this test")
+        return self.text
+
+
+@pytest.mark.parametrize("text", ["NO_ANSWER", "NO_ANSWER.", " `NO_ANSWER` "])
+def test_model_finding_no_answer_hands_off_instead_of_quoting_the_section(text):
+    agent = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center"),
+                         Store(":memory:", ROOT / "sample_data" / "orders.csv"), AnswerLLM(text))
+    r = agent.handle("s", "How long is the return window?", email="ann@example.com")
+    assert r.action == "handoff" and r.ticket_id and "don't have a reliable answer" in r.answer
+
+
+def test_an_empty_model_answer_falls_back_to_the_help_center_text():
+    agent = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center"),
+                         Store(":memory:", ROOT / "sample_data" / "orders.csv"), AnswerLLM("  "))
+    r = agent.handle("s", "How long is the return window?")
+    assert r.action == "answer" and "30 days" in r.answer

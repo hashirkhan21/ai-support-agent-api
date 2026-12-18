@@ -266,25 +266,32 @@ class SupportAgent:
         else:
             confident = bool(top and top.coverage >= MIN_COVERAGE and top.score >= MIN_SCORE)
         if not confident:
-            reply = self._handoff(session_id, s, message, "no help-center answer")
-            reply.answer = ("I don't have a reliable answer to that in our help center, so I've asked the team "
-                            f"to reply (ticket #{reply.ticket_id}). "
-                            + ("They'll email you within one business day." if s.email
-                               else "What email address should they reply to?"))
-            reply.confidence = top.coverage if top else 0.0
-            return reply
+            return self._no_answer(session_id, s, message, top.coverage if top else 0.0)
         cites = [Citation(i + 1, h.chunk.id, h.chunk.label) for i, h in enumerate(hits)]
         if not self.llm.is_offline:
             try:
                 ctx = "\n\n".join(f"[{c.n}] {h.chunk.label}\n{h.chunk.text}" for c, h in zip(cites, hits))
                 text = self.llm.complete(ANSWER_PROMPT, f"Sections:\n{ctx}\n\nConversation:\n{s.transcript()}", 300).strip()
-                if text != "NO_ANSWER":
+                if text.strip(" .`'\"").upper() == "NO_ANSWER":
+                    # the model read the sections and found no answer: quoting them anyway would mislead
+                    return self._no_answer(session_id, s, message, top.coverage)
+                if text:
                     used = {int(n) for n in re.findall(r"\[(\d+)\]", text)}
                     return Reply(text, "answer", top.coverage, [c for c in cites if c.n in used] or cites[:1])
+                print("answer model returned nothing, using extractive answer")
             except LLMError as exc:
                 print(f"answer fell back to extractive: {exc}")
         text = " ".join(self.kb.best_sentences(message, top.chunk)) + " [1]"
         return Reply(text, "answer", top.coverage, cites[:1])
+
+    def _no_answer(self, session_id: str, s: Session, message: str, confidence: float) -> Reply:
+        reply = self._handoff(session_id, s, message, "no help-center answer")
+        reply.answer = ("I don't have a reliable answer to that in our help center, so I've asked the team "
+                        f"to reply (ticket #{reply.ticket_id}). "
+                        + ("They'll email you within one business day." if s.email
+                           else "What email address should they reply to?"))
+        reply.confidence = confidence
+        return reply
 
 
 def reply_to_dict(r: Reply) -> dict:

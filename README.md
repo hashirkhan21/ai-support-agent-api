@@ -16,7 +16,8 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
   and replies with carrier, tracking number and delivery date. A wrong email reveals nothing, and after 3
   failed matches in one conversation it hands off to a person instead of letting anyone keep guessing.
 - **Safe handoff**: a ticket with the whole conversation, so the customer never repeats themselves.
-- **No confident wrong answers**: when retrieval confidence is low the agent escalates instead.
+- **No confident wrong answers**: when retrieval confidence is low, or the model reads the matched sections
+  and says they don't answer the question, the agent escalates instead.
 - **No tickets for small talk**: a message that is only "hi", "thanks" or "bye" gets a short reply, not a handoff.
 - **Cost guard**: `/chat` is limited to 30 messages a minute per client address (`RATE_LIMIT_PER_MIN`),
   answered with `429` and `Retry-After`, so one client cannot run up the model bill.
