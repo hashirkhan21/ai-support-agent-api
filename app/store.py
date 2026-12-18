@@ -7,6 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+ORDER_COLUMNS = ("order_id", "email", "status", "items", "total_usd", "ordered_on", "shipped_on", "carrier", "tracking", "eta")
+REQUIRED_COLUMNS = ("order_id", "email", "status")
+
+
 class Store:
     def __init__(self, db_path: str = ":memory:", orders_csv: str | Path | None = None):
         self.db = sqlite3.connect(db_path, check_same_thread=False)
@@ -22,10 +26,30 @@ class Store:
             """
         )
         if orders_csv:
-            with open(orders_csv, newline="", encoding="utf-8") as f:
-                rows = [tuple(r.values()) for r in csv.DictReader(f)]
-            self.db.executemany("INSERT OR REPLACE INTO orders VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
-            self.db.commit()
+            self.load_orders(orders_csv)
+
+    def load_orders(self, orders_csv: str | Path) -> int:
+        """Import an order export by column name, so column order and extra columns do not matter."""
+        with open(orders_csv, newline="", encoding="utf-8-sig") as f:  # -sig: Excel adds a BOM
+            reader = csv.DictReader(f)
+            header = {(h or "").strip().lower(): h for h in reader.fieldnames or []}
+            missing = [c for c in REQUIRED_COLUMNS if c not in header]
+            if missing:
+                raise ValueError(f"{orders_csv}: missing column(s) {', '.join(missing)}")
+            rows = []
+            for line_no, r in enumerate(reader, start=2):
+                row = {c: (r.get(header[c]) or "").strip() if c in header else "" for c in ORDER_COLUMNS}
+                if not row["order_id"] or not row["email"]:
+                    raise ValueError(f"{orders_csv}: line {line_no} needs an order_id and an email")
+                try:
+                    row["total_usd"] = float(row["total_usd"]) if row["total_usd"] else None
+                except ValueError:
+                    raise ValueError(f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}")
+                rows.append(tuple(row[c] for c in ORDER_COLUMNS))
+        self.db.executemany(f"INSERT OR REPLACE INTO orders ({', '.join(ORDER_COLUMNS)}) VALUES "
+                            f"({', '.join('?' * len(ORDER_COLUMNS))})", rows)
+        self.db.commit()
+        return len(rows)
 
     def lookup_order(self, order_id: str, email: str) -> dict | None:
         """Return the order only if the email matches the one on the order (no order data leaks)."""

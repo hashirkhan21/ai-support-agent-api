@@ -81,7 +81,7 @@ curl -s localhost:8000/tickets -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real
-store's data; replace `Store.lookup_order` with a Shopify or database call for live orders.
+store's data (columns are matched by name; `order_id`, `email` and `status` are required); replace `Store.lookup_order` with a Shopify or database call for live orders.
 
 ## Sample conversation
 
