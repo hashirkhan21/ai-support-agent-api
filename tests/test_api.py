@@ -234,3 +234,19 @@ def test_chat_is_rate_limited_per_client(monkeypatch):
     rl.check("b", now=61)
     rl.check("c", now=61)
     assert list(rl.hits) == ["b", "c"]  # memory stays bounded
+
+
+def test_order_number_format_is_configurable():
+    import pytest
+    from app.agent import compile_order_re
+
+    nb = compile_order_re(r"NB-\d{5}", "NB-10421")
+    assert nb.search("Where is nb-10421?").group(0) == "nb-10421"
+    assert not nb.search("NB-104211") and not nb.search("XNB-10421")
+    shop = compile_order_re(r"#?\d{4,6}", "#1001")
+    assert shop.search("order #1001 please").group(0) == "#1001"
+    assert shop.search("it's 1002").group(0) == "1002"
+    with pytest.raises(ValueError, match="does not match"):
+        compile_order_re(r"NB-\d{5}", "#1001")
+    with pytest.raises(ValueError, match="not a valid regular expression"):
+        compile_order_re(r"NB-(\d{5}", "NB-10421")

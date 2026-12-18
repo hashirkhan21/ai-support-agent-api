@@ -19,7 +19,23 @@ from .kb import Hit, KnowledgeBase
 from .llm import LLMClient, LLMError
 from .store import Store
 
-ORDER_RE = re.compile(r"\bNB-\d{5}\b", re.I)
+# Order numbers in the store's own format; the sample shop uses NB-12345. A Shopify store might use
+# ORDER_ID_PATTERN='#?\d{4,6}' with ORDER_ID_EXAMPLE='#1001'.
+ORDER_ID_PATTERN = os.getenv("ORDER_ID_PATTERN", r"NB-\d{5}")
+ORDER_ID_EXAMPLE = os.getenv("ORDER_ID_EXAMPLE", "NB-10421")
+
+
+def compile_order_re(pattern: str, example: str) -> re.Pattern:
+    try:
+        rx = re.compile(rf"(?<![\w-])(?:{pattern})(?![\w-])", re.I)
+    except re.error as exc:
+        raise ValueError(f"ORDER_ID_PATTERN is not a valid regular expression: {exc}") from exc
+    if not rx.fullmatch(example):
+        raise ValueError(f"ORDER_ID_EXAMPLE {example!r} does not match ORDER_ID_PATTERN {pattern!r}")
+    return rx
+
+
+ORDER_RE = compile_order_re(ORDER_ID_PATTERN, ORDER_ID_EXAMPLE)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak to|talk to|call me)\b", re.I)
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
@@ -35,12 +51,12 @@ MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.5"))  # used instead when 
 
 ROUTER_PROMPT = """You route messages for a coffee shop's support assistant. Return ONLY JSON:
 {"action": "answer" | "lookup_order" | "handoff" | "clarify",
- "order_id": "NB-12345 or empty", "email": "email or empty",
+ "order_id": "the order number (like ORDER_EXAMPLE) or empty", "email": "email or empty",
  "reason": "short reason"}
 - lookup_order: they ask about a specific order's status/tracking/delivery.
 - handoff: they ask for a human, are clearly upset, or want something only staff can do (refund approval, account deletion).
 - clarify: they ask about an order but did not give an order number or email (check the conversation).
-- answer: any question the help center could answer."""
+- answer: any question the help center could answer.""".replace("ORDER_EXAMPLE", ORDER_ID_EXAMPLE)
 
 ANSWER_PROMPT = """You are a friendly support assistant for Northbean Coffee (a fictional shop).
 Answer the customer using ONLY the help-center sections provided. Keep it under 80 words.
@@ -151,7 +167,7 @@ class SupportAgent:
                             f"(ticket #{reply.ticket_id}). They'll email you within one business day.")
             return reply
         if not s.order_id:
-            return Reply("Happy to check that. What's your order number? It starts with NB-, like NB-10421.", "clarify")
+            return Reply(f"Happy to check that. What's your order number? It looks like {ORDER_ID_EXAMPLE}.", "clarify")
         if not s.email:
             return Reply(f"Thanks. To protect your details, what email address was order {s.order_id} placed with?", "clarify")
         order = self.store.lookup_order(s.order_id, s.email)

@@ -19,3 +19,4 @@ def test_intro_and_section_less_articles_are_kept():
 def test_repeated_and_empty_headings():
     chunks = chunk_markdown("faq", "# FAQ\n## Shipping\nA.\n## Shipping\nB.\n## Empty\n\n## !!!\nC.\n")
     assert [c.id for c in chunks] == ["faq#shipping", "faq#shipping-2", "faq#section"]
+

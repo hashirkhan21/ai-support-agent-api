@@ -84,7 +84,8 @@ curl -s -X POST localhost:8000/tickets/1/close -H "Authorization: Bearer $ADMIN_
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real
-store's data (columns are matched by name; `order_id`, `email` and `status` are required); replace `Store.lookup_order` with a Shopify or database call for live orders.
+store's data (columns are matched by name; `order_id`, `email` and `status` are required); set `ORDER_ID_PATTERN` and `ORDER_ID_EXAMPLE` to the store's order-number format (for example `#?\d{4,6}` and `#1001`);
+replace `Store.lookup_order` with a Shopify or database call for live orders.
 
 ## Sample conversation
 
@@ -107,7 +108,7 @@ A multi-turn order check (from `tests/test_api.py`):
 
 ```
 customer: Where is my order?
-agent:    Happy to check that. What's your order number? It starts with NB-, like NB-10421.
+agent:    Happy to check that. What's your order number? It looks like NB-10421.
 customer: It's NB-10425
 agent:    Thanks. To protect your details, what email address was order NB-10425 placed with?
 customer: omar@example.com
