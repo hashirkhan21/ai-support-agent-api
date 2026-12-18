@@ -134,3 +134,6 @@ GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull re
 `pytest -q` covers citations, the multi-turn order flow, that order details never leak with a wrong
 email, ticket creation with transcript, refusing to guess on unknown questions, embeddings fusion (with a fake
 embedder) and falling back to rules when the LLM provider is down.
+
+`tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
+5xx errors and timeouts are retried, a bad key fails at once.
