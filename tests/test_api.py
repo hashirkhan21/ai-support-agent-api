@@ -250,3 +250,11 @@ def test_order_number_format_is_configurable():
         compile_order_re(r"NB-\d{5}", "#1001")
     with pytest.raises(ValueError, match="not a valid regular expression"):
         compile_order_re(r"NB-(\d{5}", "NB-10421")
+
+
+def test_reindex_keeps_the_old_index_when_the_folder_is_gone(monkeypatch, tmp_path):
+    from app.main import kb
+    monkeypatch.setattr(kb, "folder", tmp_path / "moved")
+    r = client.post("/reindex", headers=ADMIN)
+    assert r.status_code == 503 and "not found" in r.json()["detail"]
+    assert client.get("/health").json()["sections_indexed"] == 18

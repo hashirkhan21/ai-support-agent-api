@@ -20,3 +20,14 @@ def test_repeated_and_empty_headings():
     chunks = chunk_markdown("faq", "# FAQ\n## Shipping\nA.\n## Shipping\nB.\n## Empty\n\n## !!!\nC.\n")
     assert [c.id for c in chunks] == ["faq#shipping", "faq#shipping-2", "faq#section"]
 
+
+
+def test_missing_help_center_folder_is_reported(tmp_path, capsys):
+    import pytest
+    from app.kb import KnowledgeBase
+
+    with pytest.raises(FileNotFoundError, match="HELP_CENTER_DIR"):
+        KnowledgeBase(tmp_path / "typo")
+    kb = KnowledgeBase(tmp_path)
+    assert kb.chunks == [] and kb.search("shipping") == []
+    assert "no help-center sections" in capsys.readouterr().out

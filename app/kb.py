@@ -95,9 +95,13 @@ class KnowledgeBase:
         self.reload()
 
     def reload(self) -> int:
+        if not self.folder.is_dir():  # a typo in HELP_CENTER_DIR would otherwise hand off every question
+            raise FileNotFoundError(f"help-center folder not found: {self.folder} (check HELP_CENTER_DIR)")
         self.chunks: list[Chunk] = []
         for path in sorted(self.folder.glob("*.md")):
             self.chunks += chunk_markdown(path.stem, path.read_text(encoding="utf-8"))
+        if not self.chunks:
+            print(f"warning: no help-center sections found in {self.folder}; every question will go to a person")
         # title and section are repeated so they weigh more than body text
         self._bm25 = BM25([f"{c.doc_title} {c.section} {c.section} {c.text}" for c in self.chunks])
         self._vectors = []

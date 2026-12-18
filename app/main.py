@@ -107,7 +107,10 @@ def chat(body: ChatIn, request: Request):
 
 @app.post("/reindex", dependencies=[Depends(require_admin)])
 def reindex():
-    return {"sections_indexed": kb.reload()}
+    try:
+        return {"sections_indexed": kb.reload()}
+    except FileNotFoundError as exc:  # the current index stays in use
+        raise HTTPException(503, str(exc))
 
 
 @app.get("/tickets", dependencies=[Depends(require_admin)])
