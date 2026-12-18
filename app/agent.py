@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 from .kb import Hit, KnowledgeBase
@@ -24,6 +26,9 @@ UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|a
 ORDER_INTENT_RE = re.compile(r"\b(my order|where is|where's|track|tracking|status of|hasn't arrived|has not arrived|not arrived)\b", re.I)
 
 MAX_FAILED_LOOKUPS = int(os.getenv("MAX_FAILED_LOOKUPS", "3"))  # then hand off instead of letting someone guess emails
+MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "10000"))      # oldest idle conversations are dropped past this
+SESSION_TTL_S = float(os.getenv("SESSION_TTL_S", str(24 * 3600)))  # and any conversation idle this long
+MAX_HISTORY = 40                                              # turns kept per conversation
 MIN_COVERAGE = 0.5     # share of question keywords that must appear in the best section
 MIN_SCORE = 2.0        # BM25 score floor for the best section
 MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.5"))  # used instead when embeddings are enabled
@@ -66,6 +71,7 @@ class Session:
     order_id: str = ""
     email: str = ""
     failed_lookups: int = 0
+    last_seen: float = field(default_factory=time.monotonic)
 
     def transcript(self) -> str:
         return "\n".join(f"{who}: {text}" for who, text in self.history[-12:])
@@ -74,11 +80,27 @@ class Session:
 class SupportAgent:
     def __init__(self, kb: KnowledgeBase, store: Store, llm: LLMClient):
         self.kb, self.store, self.llm = kb, store, llm
-        self.sessions: dict[str, Session] = {}
+        self.sessions: OrderedDict[str, Session] = OrderedDict()
+
+    def _session(self, session_id: str) -> Session:
+        """Get or start a conversation, keeping memory bounded: idle and oldest sessions are dropped."""
+        now = time.monotonic()
+        s = self.sessions.pop(session_id, None)
+        if s is None or now - s.last_seen > SESSION_TTL_S:
+            s = Session()
+        s.last_seen = now
+        self.sessions[session_id] = s  # most recent at the end
+        while self.sessions:
+            oldest_id, oldest = next(iter(self.sessions.items()))
+            if len(self.sessions) > MAX_SESSIONS or now - oldest.last_seen > SESSION_TTL_S:
+                del self.sessions[oldest_id]
+            else:
+                break
+        return s
 
     # ------------------------------------------------------------ public
     def handle(self, session_id: str, message: str, email: str = "") -> Reply:
-        s = self.sessions.setdefault(session_id, Session())
+        s = self._session(session_id)
         s.history.append(("customer", message))
         if m := ORDER_RE.search(message):
             s.order_id = m.group(0).upper()
@@ -95,6 +117,7 @@ class SupportAgent:
         else:
             reply = self._answer(session_id, s, message)
         s.history.append(("assistant", reply.answer))
+        del s.history[:-MAX_HISTORY]
         return reply
 
     # ------------------------------------------------------------ routing

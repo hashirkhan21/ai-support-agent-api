@@ -142,3 +142,29 @@ def test_embeddings_outage_falls_back_to_keyword_search():
     assert hits and hits[0].chunk.id == "shipping#international-shipping" and hits[0].similarity is None
     kb_down = KnowledgeBase(docs, FlakyEmbedder(fail_from_call=1))  # down at startup: no crash
     assert kb_down.search("Do you ship to Canada?")[0].chunk.id == "shipping#international-shipping"
+
+
+def test_session_memory_is_bounded(monkeypatch):
+    import app.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "MAX_SESSIONS", 3)
+    a = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center", Embedder()), Store(), LLMClient(LLMConfig("offline")))
+    for i in range(5):
+        a.handle(f"s{i}", "Do you ship to Canada?")
+    assert list(a.sessions) == ["s2", "s3", "s4"]  # oldest dropped first
+    for _ in range(30):
+        a.handle("s4", "Do you ship to Canada?")
+    assert len(a.sessions["s4"].history) == agent_mod.MAX_HISTORY
+
+
+def test_idle_sessions_expire(monkeypatch):
+    import app.agent as agent_mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(agent_mod.time, "monotonic", lambda: clock[0])
+    a = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center", Embedder()), Store(), LLMClient(LLMConfig("offline")))
+    a.handle("old", "Status of NB-10421? I'm nobody@example.com")
+    clock[0] += agent_mod.SESSION_TTL_S + 1
+    a.handle("new", "hi")
+    assert "old" not in a.sessions
+    assert a.handle("old", "Where is my order?").action == "clarify"  # starts fresh, no remembered order number
