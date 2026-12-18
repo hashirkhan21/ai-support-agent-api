@@ -1,6 +1,10 @@
 import pytest
 
+from pathlib import Path
+
 from app.store import Store
+
+ORDERS = Path(__file__).resolve().parent.parent / "sample_data" / "orders.csv"
 
 
 def test_orders_import_by_column_name_not_position(tmp_path):
@@ -23,3 +27,20 @@ def test_bad_order_exports_are_reported(tmp_path, content, message):
     csv_path.write_text(content)
     with pytest.raises(ValueError, match=message.replace("(", r"\(").replace(")", r"\)")):
         Store(":memory:", csv_path)
+
+
+def test_concurrent_requests_share_the_store_safely():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.store import Store
+    store = Store(":memory:", ORDERS)
+
+    def work(i):
+        tid = store.create_ticket(f"s{i}", "handoff", "help", "customer: help", email=f"c{i}@example.com")
+        store.update_open_ticket(tid, "customer: help\ncustomer: still there?")
+        assert store.lookup_order("NB-10421", "maria@example.com")
+        return tid
+
+    with ThreadPoolExecutor(16) as pool:
+        ids = list(pool.map(work, range(400)))
+    assert len(set(ids)) == 400 and len(store.tickets(limit=1000)) == 400

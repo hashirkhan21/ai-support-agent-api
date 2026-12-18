@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,6 +15,9 @@ REQUIRED_COLUMNS = ("order_id", "email", "status")
 class Store:
     def __init__(self, db_path: str = ":memory:", orders_csv: str | Path | None = None):
         self.db = sqlite3.connect(db_path, check_same_thread=False)
+        # FastAPI runs sync endpoints on a thread pool, so requests share this one connection at the
+        # same time; sqlite3 connections are not safe for that, hence one lock around every use.
+        self.lock = threading.RLock()
         self.db.row_factory = sqlite3.Row
         self.db.executescript(
             """
@@ -46,38 +50,42 @@ class Store:
                 except ValueError:
                     raise ValueError(f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}")
                 rows.append(tuple(row[c] for c in ORDER_COLUMNS))
-        self.db.executemany(f"INSERT OR REPLACE INTO orders ({', '.join(ORDER_COLUMNS)}) VALUES "
-                            f"({', '.join('?' * len(ORDER_COLUMNS))})", rows)
-        self.db.commit()
+        with self.lock:
+            self.db.executemany(f"INSERT OR REPLACE INTO orders ({', '.join(ORDER_COLUMNS)}) VALUES "
+                                f"({', '.join('?' * len(ORDER_COLUMNS))})", rows)
+            self.db.commit()
         return len(rows)
 
     def lookup_order(self, order_id: str, email: str) -> dict | None:
         """Return the order only if the email matches the one on the order (no order data leaks)."""
-        row = self.db.execute(
-            "SELECT * FROM orders WHERE upper(order_id)=upper(?) AND lower(email)=lower(?)",
-            (order_id.strip(), email.strip()),
-        ).fetchone()
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM orders WHERE upper(order_id)=upper(?) AND lower(email)=lower(?)",
+                (order_id.strip(), email.strip()),
+            ).fetchone()
         return dict(row) if row else None
 
     def create_ticket(self, session_id: str, kind: str, summary: str, transcript: str,
                       email: str = "", order_id: str = "") -> int:
-        cur = self.db.execute(
-            "INSERT INTO tickets (created_at, session_id, kind, email, order_id, summary, transcript)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (datetime.now(timezone.utc).isoformat(timespec="seconds"), session_id, kind, email, order_id, summary, transcript),
-        )
-        self.db.commit()
-        return cur.lastrowid
+        with self.lock:
+            cur = self.db.execute(
+                "INSERT INTO tickets (created_at, session_id, kind, email, order_id, summary, transcript)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (datetime.now(timezone.utc).isoformat(timespec="seconds"), session_id, kind, email, order_id, summary, transcript),
+            )
+            self.db.commit()
+            return cur.lastrowid
 
     def update_open_ticket(self, ticket_id: int, transcript: str, email: str = "", order_id: str = "") -> bool:
         """Refresh an open ticket's transcript (and fill in email/order if now known). False if closed or gone."""
-        cur = self.db.execute(
-            "UPDATE tickets SET transcript=?, email=COALESCE(NULLIF(?, ''), email),"
-            " order_id=COALESCE(NULLIF(?, ''), order_id) WHERE id=? AND status='open'",
-            (transcript, email, order_id, ticket_id),
-        )
-        self.db.commit()
-        return cur.rowcount == 1
+        with self.lock:
+            cur = self.db.execute(
+                "UPDATE tickets SET transcript=?, email=COALESCE(NULLIF(?, ''), email),"
+                " order_id=COALESCE(NULLIF(?, ''), order_id) WHERE id=? AND status='open'",
+                (transcript, email, order_id, ticket_id),
+            )
+            self.db.commit()
+            return cur.rowcount == 1
 
     def tickets(self, status: str | None = None, limit: int = 100) -> list[dict]:
         """Newest first, optionally only one status ("open" or "closed")."""
@@ -87,11 +95,13 @@ class Store:
             args.append(status)
         sql += " ORDER BY id DESC LIMIT ?"
         args.append(limit)
-        return [dict(r) for r in self.db.execute(sql, args)]
+        with self.lock:
+            return [dict(r) for r in self.db.execute(sql, args)]
 
     def close_ticket(self, ticket_id: int) -> dict | None:
         """Mark a ticket closed. Returns the ticket, or None if there is no such ticket."""
-        self.db.execute("UPDATE tickets SET status='closed' WHERE id=?", (ticket_id,))
-        self.db.commit()
-        row = self.db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+        with self.lock:
+            self.db.execute("UPDATE tickets SET status='closed' WHERE id=?", (ticket_id,))
+            self.db.commit()
+            row = self.db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
         return dict(row) if row else None
