@@ -158,6 +158,25 @@ def test_session_memory_is_bounded(monkeypatch):
     assert len(a.sessions["s4"].history) == agent_mod.MAX_HISTORY
 
 
+def test_session_table_and_rate_limiter_are_thread_safe(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import app.agent as agent_mod
+    from app.main import RateLimiter
+
+    monkeypatch.setattr(agent_mod, "MAX_SESSIONS", 50)
+    a = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center", Embedder()), Store(), LLMClient(LLMConfig("offline")))
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(lambda i: [a._session(f"s{i}-{k}") for k in range(50)], range(64)))
+    assert len(a.sessions) == 50
+
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "1000000")
+    rl = RateLimiter(max_clients=20)
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(lambda i: [rl.check(f"10.0.{i}.{k}") for k in range(200)], range(32)))
+    assert len(rl.hits) == 20
+
+
 def test_idle_sessions_expire(monkeypatch):
     import app.agent as agent_mod
 

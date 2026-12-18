@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
@@ -80,22 +81,24 @@ class RateLimiter:
     def __init__(self, max_clients: int = 10000):
         self.hits: OrderedDict[str, deque] = OrderedDict()
         self.max_clients = max_clients
+        self.lock = threading.Lock()
 
     def check(self, client: str, now: float | None = None) -> None:
         limit = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
         if limit <= 0:
             return
         now = time.monotonic() if now is None else now
-        q = self.hits.pop(client, None) or deque()
-        while q and now - q[0] >= 60:
-            q.popleft()
-        self.hits[client] = q
-        while len(self.hits) > self.max_clients:
-            self.hits.popitem(last=False)
-        if len(q) >= limit:
-            retry = max(1, int(60 - (now - q[0])) + 1)
-            raise HTTPException(429, "too many messages, please wait a moment", headers={"Retry-After": str(retry)})
-        q.append(now)
+        with self.lock:
+            q = self.hits.pop(client, None) or deque()
+            while q and now - q[0] >= 60:
+                q.popleft()
+            self.hits[client] = q
+            while len(self.hits) > self.max_clients:
+                self.hits.popitem(last=False)
+            if len(q) >= limit:
+                retry = max(1, int(60 - (now - q[0])) + 1)
+                raise HTTPException(429, "too many messages, please wait a moment", headers={"Retry-After": str(retry)})
+            q.append(now)
 
 
 limiter = RateLimiter()

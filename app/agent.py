@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -98,22 +99,24 @@ class SupportAgent:
     def __init__(self, kb: KnowledgeBase, store: Store, llm: LLMClient):
         self.kb, self.store, self.llm = kb, store, llm
         self.sessions: OrderedDict[str, Session] = OrderedDict()
+        self._sessions_lock = threading.Lock()  # requests arrive on several threads at once
 
     def _session(self, session_id: str) -> Session:
         """Get or start a conversation, keeping memory bounded: idle and oldest sessions are dropped."""
-        now = time.monotonic()
-        s = self.sessions.pop(session_id, None)
-        if s is None or now - s.last_seen > SESSION_TTL_S:
-            s = Session()
-        s.last_seen = now
-        self.sessions[session_id] = s  # most recent at the end
-        while self.sessions:
-            oldest_id, oldest = next(iter(self.sessions.items()))
-            if len(self.sessions) > MAX_SESSIONS or now - oldest.last_seen > SESSION_TTL_S:
-                del self.sessions[oldest_id]
-            else:
-                break
-        return s
+        with self._sessions_lock:
+            now = time.monotonic()
+            s = self.sessions.pop(session_id, None)
+            if s is None or now - s.last_seen > SESSION_TTL_S:
+                s = Session()
+            s.last_seen = now
+            self.sessions[session_id] = s  # most recent at the end
+            while self.sessions:
+                oldest_id, oldest = next(iter(self.sessions.items()))
+                if len(self.sessions) > MAX_SESSIONS or now - oldest.last_seen > SESSION_TTL_S:
+                    del self.sessions[oldest_id]
+                else:
+                    break
+            return s
 
     # ------------------------------------------------------------ public
     def handle(self, session_id: str, message: str, email: str = "") -> Reply:
