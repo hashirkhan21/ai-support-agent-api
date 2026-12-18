@@ -20,3 +20,17 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t support-agent .
+      - name: Container starts, answers /health and does not run as root
+        run: |
+          docker run -d --name sa -p 8000:8000 support-agent
+          for i in $(seq 1 30); do curl -fs localhost:8000/health && break; sleep 1; done
+          curl -fs localhost:8000/health | grep -q '"ok":true'
+          test "$(docker exec sa id -u)" != "0"
+          curl -fs -X POST localhost:8000/chat -H 'content-type: application/json' \
+            -d '{"session_id":"ci","message":"Do you ship to Canada?"}' | grep -q '"action":"answer"'
