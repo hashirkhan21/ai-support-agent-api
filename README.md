@@ -21,6 +21,10 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
 - **No tickets for small talk**: a message that is only "hi", "thanks" or "bye" gets a short reply, not a handoff.
 - **Cost guard**: `/chat` is limited to 30 messages a minute per client address (`RATE_LIMIT_PER_MIN`),
   answered with `429` and `Retry-After`, so one client cannot run up the model bill.
+  Behind a reverse proxy or load balancer every request arrives from the proxy's address, so all visitors
+  would share one limit: set `FORWARDED_ALLOW_IPS` to the proxy's IP (for example
+  `docker run -e FORWARDED_ALLOW_IPS=10.0.0.2 ...`) and uvicorn takes the visitor's address from
+  `X-Forwarded-For` instead. Only list the proxy itself, or anyone could pick their own address.
 - **Embeddable**: set `ALLOWED_ORIGINS` to the shop's website origins and a browser chat widget there can
   call `/chat` directly; with it unset, browsers on other sites cannot.
 - **Provider-agnostic**: Anthropic, any OpenAI-compatible API (OpenAI, Groq, Ollama, vLLM), or fully offline.
