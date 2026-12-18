@@ -320,3 +320,23 @@ def test_numeric_settings_fall_back_to_defaults(monkeypatch):
     assert env_number("SESSION_TTL_S", 86400, float) == 86400.0
     monkeypatch.setenv("RATE_LIMIT_PER_MIN", "0")
     assert env_number("RATE_LIMIT_PER_MIN", 30, low=0) == 0
+
+
+def test_orders_can_be_reloaded_and_a_bad_export_keeps_the_old_ones(monkeypatch, tmp_path):
+    import app.main as main_mod
+
+    original = main_mod.ORDERS
+    new = tmp_path / "orders.csv"
+    new.write_text("order_id,email,status\nNB-99999,new@example.com,shipped\n", encoding="utf-8")
+    monkeypatch.setattr(main_mod, "ORDERS", new)
+    assert client.post("/orders/reload").status_code in (401, 503)
+    try:
+        assert client.post("/orders/reload", headers=ADMIN).json() == {"orders_loaded": 1}
+        assert main_mod.store.lookup_order("NB-99999", "new@example.com") is not None
+
+        new.write_text("order_id,email,status\n,new@example.com,shipped\n", encoding="utf-8")
+        r = client.post("/orders/reload", headers=ADMIN)
+        assert r.status_code == 503 and "current orders kept" in r.json()["detail"]
+        assert main_mod.store.lookup_order("NB-99999", "new@example.com") is not None
+    finally:
+        main_mod.store.load_orders(original)

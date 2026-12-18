@@ -124,6 +124,17 @@ def reindex():
         raise HTTPException(503, str(exc))
 
 
+@app.post("/orders/reload", dependencies=[Depends(require_admin)])
+def reload_orders():
+    """Re-read ORDERS_CSV after a new export, without a restart. A bad file keeps the current orders."""
+    try:
+        return {"orders_loaded": store.load_orders(ORDERS)}
+    except FileNotFoundError:
+        raise HTTPException(503, f"order export not found: {ORDERS}")
+    except ValueError as exc:
+        raise HTTPException(503, f"order export not loaded, current orders kept: {exc}")
+
+
 @app.get("/tickets", dependencies=[Depends(require_admin)])
 def tickets(status: Literal["open", "closed"] | None = None, limit: int = Query(100, ge=1, le=1000)):
     return store.tickets(status, limit)

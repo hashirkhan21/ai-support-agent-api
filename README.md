@@ -44,7 +44,7 @@ flowchart LR
 
 | File | Role |
 | --- | --- |
-| `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `GET /tickets`, `POST /tickets/{id}/close` (admin token) |
+| `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `POST /orders/reload`, `GET /tickets`, `POST /tickets/{id}/close` (admin token) |
 | `app/agent.py` | Routing, conversation memory per session, the four actions |
 | `app/kb.py` | Chunks markdown by `##` section (intro text becomes an Overview section); BM25 search, fused with embeddings (reciprocal rank fusion) when configured |
 | `app/store.py` | SQLite orders and tickets |
@@ -77,12 +77,13 @@ export EMBEDDINGS_MODEL=<an embeddings model>   # optional, any OpenAI-compatibl
 ```
 
 Staff endpoints are off until you set a token. Tickets hold customer emails and transcripts, so
-`GET /tickets` and `POST /reindex` need `Authorization: Bearer <ADMIN_TOKEN>`:
+the staff endpoints need `Authorization: Bearer <ADMIN_TOKEN>`:
 
 ```bash
 export ADMIN_TOKEN=$(openssl rand -hex 24)
 curl -s "localhost:8000/tickets?status=open&limit=50" -H "Authorization: Bearer $ADMIN_TOKEN"
 curl -s -X POST localhost:8000/tickets/1/close -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -s -X POST localhost:8000/orders/reload -H "Authorization: Bearer $ADMIN_TOKEN"   # after a new ORDERS_CSV export
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real
