@@ -33,7 +33,12 @@ class Store:
             self.load_orders(orders_csv)
 
     def load_orders(self, orders_csv: str | Path) -> int:
-        """Import an order export by column name, so column order and extra columns do not matter."""
+        """Import an order export by column name, so column order and extra columns do not matter.
+
+        The export is taken as the full list of orders: with a database file (DB_PATH), orders that
+        are no longer in the export are removed on the next start instead of staying lookup-able.
+        Tickets are kept. If the file has a problem, the orders already loaded are left as they were.
+        """
         with open(orders_csv, newline="", encoding="utf-8-sig") as f:  # -sig: Excel adds a BOM
             reader = csv.DictReader(f)
             header = {(h or "").strip().lower(): h for h in reader.fieldnames or []}
@@ -51,6 +56,7 @@ class Store:
                     raise ValueError(f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}")
                 rows.append(tuple(row[c] for c in ORDER_COLUMNS))
         with self.lock:
+            self.db.execute("DELETE FROM orders")
             self.db.executemany(f"INSERT OR REPLACE INTO orders ({', '.join(ORDER_COLUMNS)}) VALUES "
                                 f"({', '.join('?' * len(ORDER_COLUMNS))})", rows)
             self.db.commit()

@@ -44,3 +44,28 @@ def test_concurrent_requests_share_the_store_safely():
     with ThreadPoolExecutor(16) as pool:
         ids = list(pool.map(work, range(400)))
     assert len(set(ids)) == 400 and len(store.tickets(limit=1000)) == 400
+
+
+def test_restart_with_a_new_export_drops_orders_that_left_it(tmp_path):
+    db = str(tmp_path / "support.db")
+    v1, v2 = tmp_path / "v1.csv", tmp_path / "v2.csv"
+    v1.write_text("order_id,email,status\nNB-1,a@x.com,shipped\nNB-2,b@x.com,processing\n", encoding="utf-8")
+    v2.write_text("order_id,email,status\nNB-1,a@x.com,delivered\n", encoding="utf-8")
+    first = Store(db, v1)
+    ticket = first.create_ticket("s1", "handoff", "help", "transcript")
+    first.db.close()
+
+    second = Store(db, v2)
+    assert second.lookup_order("NB-2", "b@x.com") is None
+    assert second.lookup_order("NB-1", "a@x.com")["status"] == "delivered"
+    assert [t["id"] for t in second.tickets()] == [ticket]
+
+
+def test_a_broken_export_leaves_the_loaded_orders_alone(tmp_path):
+    good, bad = tmp_path / "good.csv", tmp_path / "bad.csv"
+    good.write_text("order_id,email,status\nNB-1,a@x.com,shipped\n", encoding="utf-8")
+    bad.write_text("order_id,email,status\n,a@x.com,shipped\n", encoding="utf-8")
+    store = Store(":memory:", good)
+    with pytest.raises(ValueError):
+        store.load_orders(bad)
+    assert store.lookup_order("NB-1", "a@x.com") is not None

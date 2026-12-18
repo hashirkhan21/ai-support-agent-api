@@ -86,7 +86,7 @@ curl -s -X POST localhost:8000/tickets/1/close -H "Authorization: Bearer $ADMIN_
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real
-store's data (columns are matched by name; `order_id`, `email` and `status` are required); set `ORDER_ID_PATTERN` and `ORDER_ID_EXAMPLE` to the store's order-number format (for example `#?\d{4,6}` and `#1001`);
+store's data (columns are matched by name; `order_id`, `email` and `status` are required; the export is read as the full order list on each start, so orders removed from it can no longer be looked up, while tickets in `DB_PATH` are kept); set `ORDER_ID_PATTERN` and `ORDER_ID_EXAMPLE` to the store's order-number format (for example `#?\d{4,6}` and `#1001`);
 replace `Store.lookup_order` with a Shopify or database call for live orders.
 
 ## Sample conversation
