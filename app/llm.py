@@ -54,26 +54,44 @@ class LLMClient:
         self.config = config or LLMConfig.from_env()
         if not self.config.is_offline and not self.config.model:
             raise LLMError("Set LLM_MODEL to a model your provider offers.")
+        if self.config.provider not in ("offline", "anthropic", "openai"):
+            raise LLMError(f"LLM_PROVIDER must be offline, anthropic or openai, not {self.config.provider!r}")
+        self._sleep = time.sleep
 
     @property
     def is_offline(self) -> bool:
         return self.config.is_offline
 
     def complete(self, system: str, user: str, max_tokens: int = 1024) -> str:
+        """Call the model. Retries only errors that can pass on their own.
+
+        Network errors, timeouts, 429 and 5xx are retried with backoff (a numeric
+        Retry-After header is honoured, capped at 30 s). Any other 4xx, such as a
+        bad key or an unknown model, fails at once: retrying cannot fix it.
+        """
         if self.is_offline:
             raise LLMError("offline backend has no model; use the rule-based fallback")
+        call = {"anthropic": self._anthropic, "openai": self._openai}.get(self.config.provider)
+        if call is None:
+            raise LLMError(f"unknown provider {self.config.provider!r}")
         last: Exception | None = None
         for attempt in range(self.config.max_retries + 1):
             try:
-                if self.config.provider == "anthropic":
-                    return self._anthropic(system, user, max_tokens)
-                if self.config.provider == "openai":
-                    return self._openai(system, user, max_tokens)
-                raise LLMError(f"unknown provider {self.config.provider!r}")
-            except (httpx.HTTPError, KeyError, IndexError) as exc:
+                return call(system, user, max_tokens)
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if status != 429 and status < 500:
+                    raise LLMError(f"{self.config.provider} returned HTTP {status}: {exc.response.text[:200]}") from exc
                 last = exc
-                time.sleep(1.5 * (attempt + 1))
-        raise LLMError(f"LLM call failed after retries: {last}")
+                delay = _retry_after(exc.response) or 1.5 * (attempt + 1)
+            except httpx.TransportError as exc:
+                last = exc
+                delay = 1.5 * (attempt + 1)
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                raise LLMError(f"unexpected response shape from {self.config.provider}: {exc!r}") from exc
+            if attempt < self.config.max_retries:
+                self._sleep(delay)
+        raise LLMError(f"LLM call failed after {self.config.max_retries + 1} attempts: {last}")
 
     def complete_json(self, system: str, user: str, max_tokens: int = 1024) -> dict:
         text = self.complete(system, user, max_tokens)
@@ -120,6 +138,13 @@ class LLMClient:
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"]
+
+
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return min(float(resp.headers.get("retry-after", "")), 30.0)
+    except ValueError:
+        return None
 
 
 def extract_json(text: str) -> dict:
