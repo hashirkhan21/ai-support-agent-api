@@ -61,6 +61,21 @@ def chunk_markdown(doc_id: str, md: str) -> list[Chunk]:
     return chunks
 
 
+def read_article(path: Path) -> str:
+    """An article's text, whatever editor saved it.
+
+    utf-8-sig drops the byte-order mark Windows editors add (with it, "# Title" was not seen as the
+    title). A file saved as Windows-1252 is read as such instead of stopping startup or /reindex.
+    """
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        print(f"warning: {path.name} is not UTF-8; reading it as Windows-1252")
+        text = raw.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n")
+
+
 class Embedder:
     """Optional dense retrieval through any OpenAI-compatible /embeddings endpoint.
 
@@ -99,7 +114,7 @@ class KnowledgeBase:
             raise FileNotFoundError(f"help-center folder not found: {self.folder} (check HELP_CENTER_DIR)")
         self.chunks: list[Chunk] = []
         for path in sorted(self.folder.glob("*.md")):
-            self.chunks += chunk_markdown(path.stem, path.read_text(encoding="utf-8"))
+            self.chunks += chunk_markdown(path.stem, read_article(path))
         if not self.chunks:
             print(f"warning: no help-center sections found in {self.folder}; every question will go to a person")
         # title and section are repeated so they weigh more than body text

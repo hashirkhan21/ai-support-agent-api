@@ -412,3 +412,12 @@ def test_an_empty_model_answer_falls_back_to_the_help_center_text():
                          Store(":memory:", ROOT / "sample_data" / "orders.csv"), AnswerLLM("  "))
     r = agent.handle("s", "How long is the return window?")
     assert r.action == "answer" and "30 days" in r.answer
+
+
+def test_articles_saved_with_a_bom_crlf_or_windows_1252_are_read(tmp_path):
+    (tmp_path / "returns.md").write_bytes("\ufeff# Returns\r\n\r\n## Return window\r\nYou have 30 days.\r\n".encode("utf-8"))
+    (tmp_path / "cafe.md").write_bytes("# Caf\xe9 hours\n\n## Opening\nWe open at 8 \x96 every day.\n".encode("latin-1"))
+    kb = KnowledgeBase(tmp_path, Embedder())
+    labels = {c.id: c.label for c in kb.chunks}
+    assert labels == {"cafe#opening": "Café hours > Opening", "returns#return-window": "Returns > Return window"}
+    assert "\u2013" in next(c.text for c in kb.chunks if c.id == "cafe#opening")
