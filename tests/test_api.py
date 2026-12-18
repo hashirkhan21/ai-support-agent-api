@@ -184,3 +184,17 @@ def test_chat_rejects_bad_input(body):
 def test_signed_in_email_is_used_for_order_lookup():
     r = chat("signed-in", "Where is NB-10425?", email=" omar@example.com ")
     assert r["action"] == "lookup_order" and r["order"]["order_id"] == "NB-10425"
+
+
+def test_staff_can_filter_and_close_tickets():
+    r = chat("t-close", "I want to talk to a real person")
+    tid = r["ticket_id"]
+    assert any(t["id"] == tid for t in client.get("/tickets?status=open", headers=ADMIN).json())
+    closed = client.post(f"/tickets/{tid}/close", headers=ADMIN)
+    assert closed.status_code == 200 and closed.json()["status"] == "closed"
+    assert all(t["id"] != tid for t in client.get("/tickets?status=open", headers=ADMIN).json())
+    assert any(t["id"] == tid for t in client.get("/tickets?status=closed", headers=ADMIN).json())
+    assert len(client.get("/tickets?limit=1", headers=ADMIN).json()) == 1
+    assert client.post("/tickets/999999/close", headers=ADMIN).status_code == 404
+    assert client.get("/tickets?status=pending", headers=ADMIN).status_code == 422
+    assert client.post(f"/tickets/{tid}/close").status_code == 401

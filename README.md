@@ -40,7 +40,7 @@ flowchart LR
 
 | File | Role |
 | --- | --- |
-| `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `GET /tickets` (admin token) |
+| `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `GET /tickets`, `POST /tickets/{id}/close` (admin token) |
 | `app/agent.py` | Routing, conversation memory per session, the four actions |
 | `app/kb.py` | Chunks markdown by section; BM25 search, fused with embeddings (reciprocal rank fusion) when configured |
 | `app/store.py` | SQLite orders and tickets |
@@ -77,7 +77,8 @@ Staff endpoints are off until you set a token. Tickets hold customer emails and 
 
 ```bash
 export ADMIN_TOKEN=$(openssl rand -hex 24)
-curl -s localhost:8000/tickets -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -s "localhost:8000/tickets?status=open&limit=50" -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -s -X POST localhost:8000/tickets/1/close -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real

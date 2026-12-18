@@ -5,7 +5,9 @@ import os
 import secrets
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import EMAIL_RE, SupportAgent, reply_to_dict
@@ -74,5 +76,13 @@ def reindex():
 
 
 @app.get("/tickets", dependencies=[Depends(require_admin)])
-def tickets():
-    return store.tickets()
+def tickets(status: Literal["open", "closed"] | None = None, limit: int = Query(100, ge=1, le=1000)):
+    return store.tickets(status, limit)
+
+
+@app.post("/tickets/{ticket_id}/close", dependencies=[Depends(require_admin)])
+def close_ticket(ticket_id: int):
+    ticket = store.close_ticket(ticket_id)
+    if ticket is None:
+        raise HTTPException(404, "no such ticket")
+    return ticket

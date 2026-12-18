@@ -69,5 +69,19 @@ class Store:
         self.db.commit()
         return cur.lastrowid
 
-    def tickets(self) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM tickets ORDER BY id DESC")]
+    def tickets(self, status: str | None = None, limit: int = 100) -> list[dict]:
+        """Newest first, optionally only one status ("open" or "closed")."""
+        sql, args = "SELECT * FROM tickets", []
+        if status:
+            sql += " WHERE status=?"
+            args.append(status)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        return [dict(r) for r in self.db.execute(sql, args)]
+
+    def close_ticket(self, ticket_id: int) -> dict | None:
+        """Mark a ticket closed. Returns the ticket, or None if there is no such ticket."""
+        self.db.execute("UPDATE tickets SET status='closed' WHERE id=?", (ticket_id,))
+        self.db.commit()
+        row = self.db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+        return dict(row) if row else None
