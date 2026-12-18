@@ -351,3 +351,11 @@ def test_greetings_and_thanks_get_a_reply_without_a_ticket(message):
 def test_a_greeting_with_a_question_is_still_answered():
     r = client.post("/chat", json={"session_id": "smalltalk-2", "message": "Hello, do you ship to Canada?"}).json()
     assert r["action"] == "answer" and "Canada" in r["answer"]
+
+
+@pytest.mark.parametrize("second", ["maria@example.com.", "It's maria@example.com.", "maria@example.com!"])
+def test_an_email_at_the_end_of_a_sentence_still_finds_the_order(second):
+    sid = f"dot-{len(second)}-{second[-1] == '!'}"
+    client.post("/chat", json={"session_id": sid, "message": "Where is my order NB-10421?"})
+    r = client.post("/chat", json={"session_id": sid, "message": second}).json()
+    assert r["action"] == "lookup_order" and r["order"] and r["order"]["status"] == "shipped"

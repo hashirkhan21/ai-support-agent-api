@@ -37,7 +37,7 @@ def compile_order_re(pattern: str, example: str) -> re.Pattern:
 
 
 ORDER_RE = compile_order_re(ORDER_ID_PATTERN, ORDER_ID_EXAMPLE)
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")  # no trailing dot: "my email is jo@x.com."
 HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak to|talk to|call me)\b", re.I)
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
 # A whole message that is only a greeting, thanks or goodbye: answered politely, without a ticket.
@@ -185,8 +185,9 @@ class SupportAgent:
             return "handoff"
         if ORDER_RE.search(message) or ORDER_INTENT_RE.search(message):
             return "lookup_order"
-        # a bare email after we asked for one continues the order lookup
-        if s.order_id and EMAIL_RE.fullmatch(message.strip()):
+        # a short reply with an email ("maria@example.com." or "It's maria@example.com") after we asked
+        # for one continues the order lookup
+        if s.order_id and EMAIL_RE.search(message) and len(message.split()) <= 6:
             return "lookup_order"
         return "answer"
 
