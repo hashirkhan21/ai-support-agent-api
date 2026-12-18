@@ -340,3 +340,14 @@ def test_orders_can_be_reloaded_and_a_bad_export_keeps_the_old_ones(monkeypatch,
         assert main_mod.store.lookup_order("NB-99999", "new@example.com") is not None
     finally:
         main_mod.store.load_orders(original)
+
+
+@pytest.mark.parametrize("message", ["hi", "Hello!", "good morning", "thanks!", "Thank you so much.", "ok bye"])
+def test_greetings_and_thanks_get_a_reply_without_a_ticket(message):
+    r = client.post("/chat", json={"session_id": "smalltalk-1", "message": message}).json()
+    assert r["action"] == "clarify" and r["ticket_id"] is None and not r["handoff"]
+
+
+def test_a_greeting_with_a_question_is_still_answered():
+    r = client.post("/chat", json={"session_id": "smalltalk-2", "message": "Hello, do you ship to Canada?"}).json()
+    assert r["action"] == "answer" and "Canada" in r["answer"]

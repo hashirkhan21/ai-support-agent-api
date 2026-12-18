@@ -17,6 +17,7 @@ The sample data is a fictional coffee shop, "Northbean Coffee": 6 help-center ar
   failed matches in one conversation it hands off to a person instead of letting anyone keep guessing.
 - **Safe handoff**: a ticket with the whole conversation, so the customer never repeats themselves.
 - **No confident wrong answers**: when retrieval confidence is low the agent escalates instead.
+- **No tickets for small talk**: a message that is only "hi", "thanks" or "bye" gets a short reply, not a handoff.
 - **Cost guard**: `/chat` is limited to 30 messages a minute per client address (`RATE_LIMIT_PER_MIN`),
   answered with `429` and `Retry-After`, so one client cannot run up the model bill.
 - **Embeddable**: set `ALLOWED_ORIGINS` to the shop's website origins and a browser chat widget there can

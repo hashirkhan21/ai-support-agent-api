@@ -40,6 +40,10 @@ ORDER_RE = compile_order_re(ORDER_ID_PATTERN, ORDER_ID_EXAMPLE)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak to|talk to|call me)\b", re.I)
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
+# A whole message that is only a greeting, thanks or goodbye: answered politely, without a ticket.
+GREETING_RE = re.compile(r"(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening))(?: there)?", re.I)
+THANKS_RE = re.compile(r"(?:ok(?:ay)?[ ,]*)?(?:thanks?(?: you)?(?: (?:so|very) much)?|thx|ty|cheers|great|perfect|"
+                       r"bye|goodbye|that'?s all|ok(?:ay)?)(?:[ ,]*(?:bye|thanks?(?: you)?))?", re.I)
 ORDER_INTENT_RE = re.compile(r"\b(my order|where is|where's|track|tracking|status of|hasn't arrived|has not arrived|not arrived)\b", re.I)
 
 def env_number(name: str, default: float, cast=int, low: float = 1, high: float | None = None):
@@ -144,6 +148,15 @@ class SupportAgent:
         if email:
             s.email = email.lower()
 
+        bare = re.sub(r"[\s!.,?:)(-]+$", "", message.strip())
+        if GREETING_RE.fullmatch(bare) or THANKS_RE.fullmatch(bare):
+            text = ("Hi! How can I help? I can answer questions about our products and policies, or check an "
+                    f"order if you send its number (like {ORDER_ID_EXAMPLE}) and your email."
+                    if GREETING_RE.fullmatch(bare) else "You're welcome! If anything else comes up, just ask.")
+            reply = Reply(text, "clarify")
+            s.history.append(("assistant", reply.answer))
+            del s.history[:-MAX_HISTORY]
+            return reply
         action = self._route(s, message)
         if action == "handoff":
             reply = self._handoff(session_id, s, message, "customer asked for a person or is upset")
