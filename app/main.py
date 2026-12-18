@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .agent import SupportAgent, reply_to_dict
@@ -29,6 +30,19 @@ class ChatIn(BaseModel):
     email: str = Field("", description="optional, if the customer is signed in")
 
 
+def require_admin(authorization: str = Header("", description="Bearer <ADMIN_TOKEN>")) -> None:
+    """Guard staff-only endpoints. Tickets hold customer emails and full transcripts.
+
+    With ADMIN_TOKEN unset the endpoints are switched off rather than left open.
+    """
+    token = os.getenv("ADMIN_TOKEN", "")
+    if not token:
+        raise HTTPException(503, "staff endpoints are disabled: set ADMIN_TOKEN to enable them")
+    scheme, _, given = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(given.strip(), token):
+        raise HTTPException(401, "missing or wrong admin token", headers={"WWW-Authenticate": "Bearer"})
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "sections_indexed": len(kb.chunks), "llm": agent.llm.config.provider}
@@ -39,11 +53,11 @@ def chat(body: ChatIn):
     return reply_to_dict(agent.handle(body.session_id, body.message, body.email))
 
 
-@app.post("/reindex")
+@app.post("/reindex", dependencies=[Depends(require_admin)])
 def reindex():
     return {"sections_indexed": kb.reload()}
 
 
-@app.get("/tickets")
+@app.get("/tickets", dependencies=[Depends(require_admin)])
 def tickets():
     return store.tickets()

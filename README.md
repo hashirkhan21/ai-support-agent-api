@@ -39,7 +39,7 @@ flowchart LR
 
 | File | Role |
 | --- | --- |
-| `app/main.py` | API: `POST /chat`, `GET /health`, `POST /reindex`, `GET /tickets` |
+| `app/main.py` | API: `POST /chat`, `GET /health`, and staff-only `POST /reindex`, `GET /tickets` (admin token) |
 | `app/agent.py` | Routing, conversation memory per session, the four actions |
 | `app/kb.py` | Chunks markdown by section; BM25 search, fused with embeddings (reciprocal rank fusion) when configured |
 | `app/store.py` | SQLite orders and tickets |
@@ -69,6 +69,14 @@ export LLM_PROVIDER=anthropic           # or openai (also Groq, Together, Ollama
 export LLM_MODEL=<a model your provider offers>
 export LLM_API_KEY=...
 export EMBEDDINGS_MODEL=<an embeddings model>   # optional, any OpenAI-compatible /embeddings endpoint
+```
+
+Staff endpoints are off until you set a token. Tickets hold customer emails and transcripts, so
+`GET /tickets` and `POST /reindex` need `Authorization: Bearer <ADMIN_TOKEN>`:
+
+```bash
+export ADMIN_TOKEN=$(openssl rand -hex 24)
+curl -s localhost:8000/tickets -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 Point `HELP_CENTER_DIR` at a folder of markdown articles and `ORDERS_CSV` at an order export to use a real

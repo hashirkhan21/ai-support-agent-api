@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.agent import SupportAgent
@@ -10,6 +11,12 @@ from app.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
 client = TestClient(app)
+ADMIN = {"Authorization": "Bearer test-admin-token"}
+
+
+@pytest.fixture(autouse=True)
+def admin_token(monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
 
 
 def chat(sid, msg, **kw):
@@ -44,7 +51,7 @@ def test_order_details_never_leak_with_wrong_email():
 def test_handoff_creates_ticket_with_transcript():
     r = chat("t4", "This is unacceptable, I want a human")
     assert r["handoff"] and r["ticket_id"]
-    t = next(t for t in client.get("/tickets").json() if t["id"] == r["ticket_id"])
+    t = next(t for t in client.get("/tickets", headers=ADMIN).json() if t["id"] == r["ticket_id"])
     assert "unacceptable" in t["transcript"]
 
 
@@ -54,7 +61,7 @@ def test_unknown_question_hands_off_instead_of_guessing():
 
 
 def test_reindex():
-    assert client.post("/reindex").json()["sections_indexed"] == 18
+    assert client.post("/reindex", headers=ADMIN).json()["sections_indexed"] == 18
 
 
 class FakeEmbedder(Embedder):
@@ -89,3 +96,15 @@ def test_llm_outage_falls_back_to_rules():
                          Store(":memory:", ROOT / "sample_data" / "orders.csv"), BrokenLLM())
     r = agent.handle("s", "How long is the return window?")
     assert r.action == "answer" and "30 days" in r.answer
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "test-admin-token"}])
+def test_staff_endpoints_need_the_admin_token(headers):
+    assert client.get("/tickets", headers=headers).status_code == 401
+    assert client.post("/reindex", headers=headers).status_code == 401
+
+
+def test_staff_endpoints_are_off_without_a_configured_token(monkeypatch):
+    monkeypatch.delenv("ADMIN_TOKEN")
+    r = client.get("/tickets", headers=ADMIN)
+    assert r.status_code == 503 and "ADMIN_TOKEN" in r.json()["detail"]
