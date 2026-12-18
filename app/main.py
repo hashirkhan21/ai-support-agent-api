@@ -74,8 +74,8 @@ class RateLimiter:
     """Sliding one-minute window of /chat requests per client address, kept in memory.
 
     Each message can cost a model call, so one client hammering the endpoint is capped.
-    RATE_LIMIT_PER_MIN=0 turns it off. Behind a reverse proxy, run uvicorn with --proxy-headers
-    so the client's address is used rather than the proxy's.
+    RATE_LIMIT_PER_MIN=0 turns it off. Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the proxy's IP
+    so uvicorn uses the visitor's address from X-Forwarded-For rather than the proxy's (see the README).
     """
 
     def __init__(self, max_clients: int = 10000):
