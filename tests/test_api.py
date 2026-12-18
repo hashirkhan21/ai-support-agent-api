@@ -168,3 +168,19 @@ def test_idle_sessions_expire(monkeypatch):
     a.handle("new", "hi")
     assert "old" not in a.sessions
     assert a.handle("old", "Where is my order?").action == "clarify"  # starts fresh, no remembered order number
+
+
+@pytest.mark.parametrize("body", [
+    {"session_id": "", "message": "hi"},
+    {"session_id": "x" * 129, "message": "hi"},
+    {"session_id": "bad id with spaces", "message": "hi"},
+    {"session_id": "ok", "message": "   "},
+    {"session_id": "ok", "message": "hi", "email": "not-an-email"},
+])
+def test_chat_rejects_bad_input(body):
+    assert client.post("/chat", json=body).status_code == 422
+
+
+def test_signed_in_email_is_used_for_order_lookup():
+    r = chat("signed-in", "Where is NB-10425?", email=" omar@example.com ")
+    assert r["action"] == "lookup_order" and r["order"]["order_id"] == "NB-10425"

@@ -6,9 +6,9 @@ import secrets
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from .agent import SupportAgent, reply_to_dict
+from .agent import EMAIL_RE, SupportAgent, reply_to_dict
 from .kb import KnowledgeBase
 from .llm import LLMClient
 from .store import Store
@@ -25,9 +25,24 @@ agent = SupportAgent(kb, store, LLMClient())
 
 
 class ChatIn(BaseModel):
-    session_id: str = Field(..., examples=["web-123"])
+    session_id: str = Field(..., min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:@-]+$", examples=["web-123"])
     message: str = Field(..., min_length=1, max_length=2000, examples=["Do you ship to Canada?"])
-    email: str = Field("", description="optional, if the customer is signed in")
+    email: str = Field("", max_length=254, description="optional, if the customer is signed in")
+
+    @field_validator("message")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("message is empty")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def email_or_empty(cls, v: str) -> str:
+        v = v.strip()
+        if v and not EMAIL_RE.fullmatch(v):
+            raise ValueError("email does not look like an email address")
+        return v
 
 
 def require_admin(authorization: str = Header("", description="Bearer <ADMIN_TOKEN>")) -> None:
