@@ -431,3 +431,12 @@ def test_too_few_embeddings_fall_back_to_keyword_search(capsys):
     kb = KnowledgeBase(ROOT / "sample_data" / "help_center", ShortEmbedder())
     assert kb._vectors == [] and "got 15 embeddings for 18 sections" in capsys.readouterr().out
     assert kb.search("How long is the return window?")[0].chunk.id.startswith("returns#")
+
+
+@pytest.mark.parametrize("stored, typed", [("#1001", "1001"), ("1001", "#1001"), ("#1001", "#1001"), ("NB-10421", "nb-10421")])
+def test_order_numbers_match_with_or_without_a_hash(tmp_path, stored, typed):
+    csv_path = tmp_path / "orders.csv"
+    csv_path.write_text(f"order_id,email,status\n{stored},ann@example.com,processing\n")
+    store = Store(":memory:", csv_path)
+    assert store.lookup_order(typed, "ann@example.com")["order_id"] == stored
+    assert store.lookup_order(typed, "someone@else.example") is None

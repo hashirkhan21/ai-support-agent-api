@@ -63,10 +63,13 @@ class Store:
         return len(rows)
 
     def lookup_order(self, order_id: str, email: str) -> dict | None:
-        """Return the order only if the email matches the one on the order (no order data leaks)."""
+        """Return the order only if the email matches the one on the order (no order data leaks).
+
+        A leading "#" is ignored on both sides: Shopify exports "#1001", and customers type "1001" or "#1001".
+        """
         with self.lock:
             row = self.db.execute(
-                "SELECT * FROM orders WHERE upper(order_id)=upper(?) AND lower(email)=lower(?)",
+                "SELECT * FROM orders WHERE upper(ltrim(order_id, '#'))=upper(ltrim(?, '#')) AND lower(email)=lower(?)",
                 (order_id.strip(), email.strip()),
             ).fetchone()
         return dict(row) if row else None
