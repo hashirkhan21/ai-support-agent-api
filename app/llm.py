@@ -190,4 +190,11 @@ def extract_json(text: str) -> dict:
         except json.JSONDecodeError as exc:
             error = error or exc
         pos = candidate.find("{", pos + 1)
+    # A trailing comma ('{"a": 1,}') is the most common slip in model-written JSON: try once without it.
+    relaxed = re.sub(r",(\s*[}\]])", r"\1", candidate)
+    if relaxed != candidate:
+        try:
+            return extract_json(relaxed)
+        except LLMError:
+            pass
     raise LLMError(f"model reply was not valid JSON: {error}")

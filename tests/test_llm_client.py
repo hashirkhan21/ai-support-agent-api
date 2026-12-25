@@ -127,3 +127,13 @@ def test_retry_after_reads_seconds_and_dates_and_ignores_bad_values():
     assert 15 <= wait(soon) <= 20
     for bad in ["", "soon", "-5", "0", "nan", "inf", "Mon, 01 Jan 2001 00:00:00 GMT"]:
         assert wait(bad) is None, bad
+
+
+def test_extract_json_forgives_a_trailing_comma():
+    import pytest
+
+    from app.llm import LLMError, extract_json
+
+    assert extract_json('{"a": 1, "b": [1, 2,],}') == {"a": 1, "b": [1, 2]}
+    with pytest.raises(LLMError):
+        extract_json('{"a": }')
