@@ -79,3 +79,10 @@ def test_money_with_symbols_and_blank_spreadsheet_rows(tmp_path):
     s = Store(orders_csv=csv_file)
     assert s.lookup_order("A-1", "a@x.com")["total_usd"] == 1234.5
     assert s.lookup_order("A-2", "b@x.com")["total_usd"] == 99.0
+
+
+def test_orders_resaved_from_excel_on_windows(tmp_path):
+    csv_file = tmp_path / "orders.csv"
+    csv_file.write_bytes("order_id,email,status,items\nA-9,zoe@x.com,shipped,Café blend\n".encode("cp1252"))
+    s = Store(orders_csv=csv_file)
+    assert s.lookup_order("A-9", "zoe@x.com")["items"] == "Café blend"

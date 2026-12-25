@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import re
 import sqlite3
 import threading
@@ -39,7 +40,12 @@ class Store:
         are no longer in the export are removed on the next start instead of staying lookup-able.
         Tickets are kept. If the file has a problem, the orders already loaded are left as they were.
         """
-        with open(orders_csv, newline="", encoding="utf-8-sig") as f:  # -sig: Excel adds a BOM
+        try:
+            text = Path(orders_csv).read_text(encoding="utf-8-sig")  # -sig: Excel adds a BOM
+        except UnicodeDecodeError:
+            # re-saved from Excel on Windows: "Zoë" or "€" are cp1252 bytes, not UTF-8
+            text = Path(orders_csv).read_text(encoding="cp1252")
+        with io.StringIO(text, newline="") as f:
             reader = csv.DictReader(f)
             header = {(h or "").strip().lower(): h for h in reader.fieldnames or []}
             missing = [c for c in REQUIRED_COLUMNS if c not in header]
