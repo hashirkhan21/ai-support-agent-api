@@ -38,7 +38,13 @@ def compile_order_re(pattern: str, example: str) -> re.Pattern:
 
 ORDER_RE = compile_order_re(ORDER_ID_PATTERN, ORDER_ID_EXAMPLE)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")  # no trailing dot: "my email is jo@x.com."
-HUMAN_RE = re.compile(r"\b(human|real person|agent|someone|representative|speak to|talk to|call me)\b", re.I)
+# Asking for a person. Bare "agent" or "someone" is not enough: "my travel agent booked it"
+# and "someone took my parcel" are not requests for a human.
+HUMAN_RE = re.compile(
+    r"\b(human|real person|representative|live (?:agent|person|chat)|(?:an?|support|customer service|real) agent"
+    r"|(?:speak|talk|chat) (?:to|with)|(?:can|could|need|want) someone|call me)\b",
+    re.I,
+)
 UPSET_RE = re.compile(r"\b(ridiculous|terrible|furious|unacceptable|scam|worst|angry|lawyer|chargeback)\b", re.I)
 # A whole message that is only a greeting, thanks or goodbye: answered politely, without a ticket.
 GREETING_RE = re.compile(r"(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening))(?: there)?", re.I)

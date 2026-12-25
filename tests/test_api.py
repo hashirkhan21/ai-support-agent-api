@@ -443,3 +443,12 @@ def test_order_numbers_match_with_or_without_a_hash(tmp_path, stored, typed):
     store = Store(":memory:", csv_path)
     assert store.lookup_order(typed, "ann@example.com")["order_id"] == stored
     assert store.lookup_order(typed, "someone@else.example") is None
+
+
+def test_mentioning_an_agent_or_someone_is_not_a_handoff_request():
+    from app.agent import HUMAN_RE
+
+    for text in ("my travel agent booked it", "someone took my parcel from the porch"):
+        assert not HUMAN_RE.search(text)
+    for text in ("I want a human", "can someone help me", "I need a support agent", "talk to someone"):
+        assert HUMAN_RE.search(text)
