@@ -24,6 +24,7 @@ def test_repeated_and_empty_headings():
 
 def test_missing_help_center_folder_is_reported(tmp_path, capsys):
     import pytest
+
     from app.kb import KnowledgeBase
 
     with pytest.raises(FileNotFoundError, match="HELP_CENTER_DIR"):

@@ -148,7 +148,10 @@ class KnowledgeBase:
             # reciprocal rank fusion; a section BM25 did not match at all gets no keyword credit
             rank_b = {i: r for r, i in enumerate(order) if bm[i] > 0}
             rank_d = {i: r for r, i in enumerate(sorted(range(len(sims)), key=lambda i: -sims[i]))}
-            rrf = lambda i: (1 / (60 + rank_b[i]) if i in rank_b else 0.0) + 1 / (60 + rank_d[i])
+
+            def rrf(i: int) -> float:
+                return (1 / (60 + rank_b[i]) if i in rank_b else 0.0) + 1 / (60 + rank_d[i])
+
             order = sorted(order, key=lambda i: -rrf(i))
         hits = []
         for i in order[:k]:

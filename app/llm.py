@@ -36,7 +36,7 @@ class LLMConfig:
     max_retries: int = 2
 
     @classmethod
-    def from_env(cls) -> "LLMConfig":
+    def from_env(cls) -> LLMConfig:
         return cls(
             provider=os.getenv("LLM_PROVIDER", "offline").lower(),
             model=os.getenv("LLM_MODEL", ""),

@@ -7,7 +7,6 @@ import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -121,7 +120,7 @@ def reindex():
     try:
         return {"sections_indexed": kb.reload()}
     except FileNotFoundError as exc:  # the current index stays in use
-        raise HTTPException(503, str(exc))
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.post("/orders/reload", dependencies=[Depends(require_admin)])
@@ -129,10 +128,10 @@ def reload_orders():
     """Re-read ORDERS_CSV after a new export, without a restart. A bad file keeps the current orders."""
     try:
         return {"orders_loaded": store.load_orders(ORDERS)}
-    except FileNotFoundError:
-        raise HTTPException(503, f"order export not found: {ORDERS}")
+    except FileNotFoundError as exc:
+        raise HTTPException(503, f"order export not found: {ORDERS}") from exc
     except ValueError as exc:
-        raise HTTPException(503, f"order export not loaded, current orders kept: {exc}")
+        raise HTTPException(503, f"order export not loaded, current orders kept: {exc}") from exc
 
 
 @app.get("/tickets", dependencies=[Depends(require_admin)])

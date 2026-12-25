@@ -4,9 +4,8 @@ from __future__ import annotations
 import csv
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 ORDER_COLUMNS = ("order_id", "email", "status", "items", "total_usd", "ordered_on", "shipped_on", "carrier", "tracking", "eta")
 REQUIRED_COLUMNS = ("order_id", "email", "status")
@@ -53,7 +52,9 @@ class Store:
                 try:
                     row["total_usd"] = float(row["total_usd"]) if row["total_usd"] else None
                 except ValueError:
-                    raise ValueError(f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}")
+                    raise ValueError(
+                        f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}"
+                    ) from None
                 rows.append(tuple(row[c] for c in ORDER_COLUMNS))
         with self.lock:
             self.db.execute("DELETE FROM orders")
@@ -80,7 +81,7 @@ class Store:
             cur = self.db.execute(
                 "INSERT INTO tickets (created_at, session_id, kind, email, order_id, summary, transcript)"
                 " VALUES (?,?,?,?,?,?,?)",
-                (datetime.now(timezone.utc).isoformat(timespec="seconds"), session_id, kind, email, order_id, summary, transcript),
+                (datetime.now(UTC).isoformat(timespec="seconds"), session_id, kind, email, order_id, summary, transcript),
             )
             self.db.commit()
             return cur.lastrowid

@@ -16,7 +16,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from .kb import Hit, KnowledgeBase
+from .kb import KnowledgeBase
 from .llm import LLMClient, LLMError
 from .store import Store
 

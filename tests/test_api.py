@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.agent import SupportAgent
@@ -248,8 +249,9 @@ def test_chat_is_rate_limited_per_client(monkeypatch):
     rl = RateLimiter(max_clients=2)
     for t in (0, 1, 2):
         rl.check("a", now=t)
-    with pytest.raises(Exception):
+    with pytest.raises(HTTPException) as exc_info:
         rl.check("a", now=30)
+    assert exc_info.value.status_code == 429
     rl.check("a", now=61)  # the window slides
     rl.check("b", now=61)
     rl.check("c", now=61)
@@ -258,6 +260,7 @@ def test_chat_is_rate_limited_per_client(monkeypatch):
 
 def test_order_number_format_is_configurable():
     import pytest
+
     from app.agent import compile_order_re
 
     nb = compile_order_re(r"NB-\d{5}", "NB-10421")
