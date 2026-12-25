@@ -469,3 +469,12 @@ def test_order_reply_leaves_out_blank_shipping_fields(tmp_path):
                        "The tracking number isn't in our system yet.")
     delivered = agent.handle("s2", "Where is my order NB-20002?", "a@example.com").answer
     assert delivered == "Order NB-20002 was delivered."
+
+
+def test_message_with_no_words_gets_a_question_not_a_ticket():
+    store = Store(":memory:", ROOT / "sample_data" / "orders.csv")
+    agent = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center"), store, LLMClient(LLMConfig("offline")))
+    for i, text in enumerate(["???", "🙂", "..."]):
+        r = agent.handle(f"s{i}", text)
+        assert r.action == "clarify" and r.ticket_id is None, text
+    assert store.tickets() == []

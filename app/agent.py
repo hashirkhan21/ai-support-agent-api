@@ -172,6 +172,13 @@ class SupportAgent:
             s.history.append(("assistant", reply.answer))
             return reply
         bare = re.sub(r"[\s!.,?:)(-]+$", "", message.strip())
+        if not re.search(r"\w", message):
+            # "???" or a lone emoji: ask what they need instead of opening a ticket nobody can act on
+            reply = Reply("Could you tell me a little more about what you need? I can answer questions about "
+                          f"our products and policies, or check an order (like {ORDER_ID_EXAMPLE}).", "clarify")
+            s.history.append(("assistant", reply.answer))
+            del s.history[:-MAX_HISTORY]
+            return reply
         if GREETING_RE.fullmatch(bare) or THANKS_RE.fullmatch(bare):
             text = ("Hi! How can I help? I can answer questions about our products and policies, or check an "
                     f"order if you send its number (like {ORDER_ID_EXAMPLE}) and your email."
