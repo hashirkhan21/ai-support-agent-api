@@ -37,6 +37,15 @@ def compile_order_re(pattern: str, example: str) -> re.Pattern:
 
 
 ORDER_RE = compile_order_re(ORDER_ID_PATTERN, ORDER_ID_EXAMPLE)
+
+
+def find_order_id(message: str) -> str | None:
+    """The order number in a message, upper-cased. Also finds it when a phone turned the hyphen
+    into a dash ("NB–10421") or the customer typed a space ("NB 10421")."""
+    for text in (message, re.sub(r"(?<=[A-Za-z])(?:\s*[–—]\s*|\s+)(?=\d)", "-", message)):
+        if m := ORDER_RE.search(text):
+            return m.group(0).upper()
+    return None
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")  # no trailing dot: "my email is jo@x.com."
 # Asking for a person. Bare "agent" or "someone" is not enough: "my travel agent booked it"
 # and "someone took my parcel" are not requests for a human.
@@ -148,8 +157,8 @@ class SupportAgent:
     def handle(self, session_id: str, message: str, email: str = "") -> Reply:
         s = self._session(session_id)
         s.history.append(("customer", message))
-        if m := ORDER_RE.search(message):
-            s.order_id = m.group(0).upper()
+        if found := find_order_id(message):
+            s.order_id = found
         if m := EMAIL_RE.search(message):
             s.email = m.group(0).lower()
         if email:
@@ -213,7 +222,7 @@ class SupportAgent:
                 print(f"router fell back to rules: {exc}")
         if HUMAN_RE.search(message) or UPSET_RE.search(message):
             return "handoff"
-        if ORDER_RE.search(message) or ORDER_INTENT_RE.search(message):
+        if find_order_id(message) or ORDER_INTENT_RE.search(message):
             return "lookup_order"
         # a short reply with an email ("maria@example.com." or "It's maria@example.com") after we asked
         # for one continues the order lookup

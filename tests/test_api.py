@@ -478,3 +478,11 @@ def test_message_with_no_words_gets_a_question_not_a_ticket():
         r = agent.handle(f"s{i}", text)
         assert r.action == "clarify" and r.ticket_id is None, text
     assert store.tickets() == []
+
+
+def test_order_number_typed_with_a_space_or_a_phone_dash_is_found():
+    from app.agent import find_order_id
+
+    for text in ("NB 10421", "nb–10421", "my order is NB — 10421 thanks"):
+        assert find_order_id(text) == "NB-10421", text
+    assert find_order_id("I bought 2 bags") is None
