@@ -233,12 +233,15 @@ class SupportAgent:
                 "lookup_order",
             )
         s.failed_lookups = 0
-        st = order["status"]
+        st = order["status"].strip().lower()
         if st == "shipped":
-            text = (f"Order {order['order_id']} shipped on {order['shipped_on']} with {order['carrier']} "
-                    f"(tracking {order['tracking']}) and is due by {order['eta']}.")
+            text = f"Order {order['order_id']} {_shipped(order)}"
+            text += f" and is due by {order['eta']}." if order["eta"] else "."
+            if not order["tracking"]:
+                text += " The tracking number isn't in our system yet."
         elif st == "delivered":
-            text = f"Order {order['order_id']} was delivered (shipped {order['shipped_on']} with {order['carrier']})."
+            text = f"Order {order['order_id']} was delivered"
+            text += f" ({_shipped(order, tracking=False)})." if order["shipped_on"] or order["carrier"] else "."
         elif st == "processing":
             text = (f"Order {order['order_id']} was placed on {order['ordered_on']} and is being packed. "
                     "You'll get a tracking link by email when it ships.")
@@ -305,6 +308,18 @@ class SupportAgent:
                            else "What email address should they reply to?"))
         reply.confidence = confidence
         return reply
+
+
+def _shipped(order: dict, tracking: bool = True) -> str:
+    """'shipped on 2026-12-02 with UPS (tracking 1Z...)', leaving out the parts the export left blank."""
+    text = "shipped"
+    if order["shipped_on"]:
+        text += f" on {order['shipped_on']}"
+    if order["carrier"]:
+        text += f" with {order['carrier']}"
+    if tracking and order["tracking"]:
+        text += f" (tracking {order['tracking']})"
+    return text
 
 
 def reply_to_dict(r: Reply) -> dict:

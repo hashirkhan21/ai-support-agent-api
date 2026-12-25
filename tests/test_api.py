@@ -452,3 +452,20 @@ def test_mentioning_an_agent_or_someone_is_not_a_handoff_request():
         assert not HUMAN_RE.search(text)
     for text in ("I want a human", "can someone help me", "I need a support agent", "talk to someone"):
         assert HUMAN_RE.search(text)
+
+
+def test_order_reply_leaves_out_blank_shipping_fields(tmp_path):
+    csv_path = tmp_path / "orders.csv"
+    csv_path.write_text(
+        "order_id,email,status,items,total_usd,ordered_on,shipped_on,carrier,tracking,eta\n"
+        "NB-20001,a@example.com,Shipped,Mug,9,2026-12-01,2026-12-02,,,\n"
+        "NB-20002,a@example.com,delivered,Mug,9,2026-12-01,,,,\n",
+        encoding="utf-8",
+    )
+    agent = SupportAgent(KnowledgeBase(ROOT / "sample_data" / "help_center"),
+                         Store(":memory:", csv_path), LLMClient(LLMConfig("offline")))
+    shipped = agent.handle("s1", "Where is my order NB-20001?", "a@example.com").answer
+    assert shipped == ("Order NB-20001 shipped on 2026-12-02. "
+                       "The tracking number isn't in our system yet.")
+    delivered = agent.handle("s2", "Where is my order NB-20002?", "a@example.com").answer
+    assert delivered == "Order NB-20002 was delivered."
