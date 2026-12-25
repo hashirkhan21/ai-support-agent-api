@@ -14,10 +14,13 @@ Configure with environment variables:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -145,10 +148,25 @@ class LLMClient:
 
 
 def _retry_after(resp: httpx.Response) -> float | None:
+    """Seconds to wait from Retry-After ("30" or an HTTP date), capped at 30 s.
+
+    None when the header is missing or unusable (negative, "nan", a date already past),
+    so the caller falls back to its own backoff instead of sleeping a bad value.
+    """
+    value = resp.headers.get("retry-after", "").strip()
     try:
-        return min(float(resp.headers.get("retry-after", "")), 30.0)
+        seconds = float(value)
     except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - datetime.now(UTC)).total_seconds()
+    if not math.isfinite(seconds) or seconds <= 0:
         return None
+    return min(seconds, 30.0)
 
 
 def extract_json(text: str) -> dict:

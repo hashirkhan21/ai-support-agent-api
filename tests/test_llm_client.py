@@ -1,4 +1,6 @@
 """LLM client retry behaviour, with HTTP faked (no network, no API key)."""
+from datetime import UTC
+
 import httpx
 import pytest
 
@@ -106,3 +108,22 @@ def test_settings_are_trimmed_and_checked_in_a_helpful_order(monkeypatch):
         LLMClient()
     monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
     assert LLMClient().config.base_url  # a local server may run without a key
+
+
+def test_retry_after_reads_seconds_and_dates_and_ignores_bad_values():
+    from datetime import datetime, timedelta
+    from email.utils import format_datetime
+
+    import httpx
+
+    from app.llm import _retry_after
+
+    def wait(value):
+        return _retry_after(httpx.Response(429, headers={"retry-after": value}))
+
+    assert wait("12") == 12
+    assert wait("999") == 30
+    soon = format_datetime(datetime.now(UTC) + timedelta(seconds=20), usegmt=True)
+    assert 15 <= wait(soon) <= 20
+    for bad in ["", "soon", "-5", "0", "nan", "inf", "Mon, 01 Jan 2001 00:00:00 GMT"]:
+        assert wait(bad) is None, bad
