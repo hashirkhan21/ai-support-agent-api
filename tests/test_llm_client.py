@@ -80,3 +80,29 @@ def test_extract_json_ignores_text_and_braces_around_the_object(reply, expected)
 def test_extract_json_still_reports_a_reply_without_an_object(reply):
     with pytest.raises(LLMError):
         extract_json(reply)
+
+
+def test_settings_are_trimmed_and_checked_in_a_helpful_order(monkeypatch):
+    import pytest as _pytest
+
+    from app.llm import LLMClient, LLMError
+
+    monkeypatch.setenv("LLM_PROVIDER", " Anthropic ")
+    monkeypatch.setenv("LLM_MODEL", " claude-x ")
+    monkeypatch.setenv("LLM_API_KEY", " k ")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    c = LLMClient()
+    assert (c.config.provider, c.config.model, c.config.api_key) == ("anthropic", "claude-x", "k")
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("LLM_MODEL")
+    with _pytest.raises(LLMError, match="LLM_PROVIDER must be"):
+        LLMClient()  # names the wrong provider, not the missing model
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("LLM_MODEL", "gpt-x")
+    monkeypatch.delenv("LLM_API_KEY")
+    with _pytest.raises(LLMError, match="Set LLM_API_KEY"):
+        LLMClient()
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+    assert LLMClient().config.base_url  # a local server may run without a key

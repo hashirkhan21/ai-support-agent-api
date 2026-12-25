@@ -38,10 +38,10 @@ class LLMConfig:
     @classmethod
     def from_env(cls) -> LLMConfig:
         return cls(
-            provider=os.getenv("LLM_PROVIDER", "offline").lower(),
-            model=os.getenv("LLM_MODEL", ""),
-            api_key=os.getenv("LLM_API_KEY", ""),
-            base_url=os.getenv("LLM_BASE_URL", ""),
+            provider=(os.getenv("LLM_PROVIDER", "").strip() or "offline").lower(),
+            model=os.getenv("LLM_MODEL", "").strip(),
+            api_key=os.getenv("LLM_API_KEY", "").strip(),
+            base_url=os.getenv("LLM_BASE_URL", "").strip(),
         )
 
     @property
@@ -52,10 +52,14 @@ class LLMConfig:
 class LLMClient:
     def __init__(self, config: LLMConfig | None = None):
         self.config = config or LLMConfig.from_env()
-        if not self.config.is_offline and not self.config.model:
-            raise LLMError("Set LLM_MODEL to a model your provider offers.")
+        # Checked in this order so the message names the first thing to fix.
         if self.config.provider not in ("offline", "anthropic", "openai"):
             raise LLMError(f"LLM_PROVIDER must be offline, anthropic or openai, not {self.config.provider!r}")
+        if not self.config.is_offline and not self.config.model:
+            raise LLMError("Set LLM_MODEL to a model your provider offers.")
+        if not self.config.is_offline and not self.config.api_key and not self.config.base_url:
+            # A local OpenAI-compatible server (LLM_BASE_URL) may not need a key; the hosted APIs do.
+            raise LLMError(f"Set LLM_API_KEY for LLM_PROVIDER={self.config.provider}.")
         self._sleep = time.sleep
 
     @property
