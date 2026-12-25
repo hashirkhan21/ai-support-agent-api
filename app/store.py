@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import sqlite3
 import threading
 from datetime import UTC, datetime
@@ -47,10 +48,14 @@ class Store:
             rows = []
             for line_no, r in enumerate(reader, start=2):
                 row = {c: (r.get(header[c]) or "").strip() if c in header else "" for c in ORDER_COLUMNS}
+                if not any(row.values()):
+                    continue  # a row of empty cells, as spreadsheets often leave at the end
                 if not row["order_id"] or not row["email"]:
                     raise ValueError(f"{orders_csv}: line {line_no} needs an order_id and an email")
                 try:
-                    row["total_usd"] = float(row["total_usd"]) if row["total_usd"] else None
+                    # "$1,234.50" and "1234.50 USD" are read as 1234.5
+                    amount = re.sub(r"(?i)usd|\$|,|\s", "", row["total_usd"])
+                    row["total_usd"] = float(amount) if amount else None
                 except ValueError:
                     raise ValueError(
                         f"{orders_csv}: line {line_no} total_usd is not a number: {row['total_usd']!r}"

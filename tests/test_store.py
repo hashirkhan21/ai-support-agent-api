@@ -69,3 +69,13 @@ def test_a_broken_export_leaves_the_loaded_orders_alone(tmp_path):
     with pytest.raises(ValueError):
         store.load_orders(bad)
     assert store.lookup_order("NB-1", "a@x.com") is not None
+
+
+def test_money_with_symbols_and_blank_spreadsheet_rows(tmp_path):
+    csv_file = tmp_path / "orders.csv"
+    csv_file.write_text(
+        'order_id,email,status,total_usd\nA-1,a@x.com,shipped,"$1,234.50"\nA-2,b@x.com,shipped,99 USD\n,,,\n'
+    )
+    s = Store(orders_csv=csv_file)
+    assert s.lookup_order("A-1", "a@x.com")["total_usd"] == 1234.5
+    assert s.lookup_order("A-2", "b@x.com")["total_usd"] == 99.0
